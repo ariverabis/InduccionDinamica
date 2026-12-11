@@ -1,0 +1,136 @@
+# Plan de Trabajo Integral — Plan Focalizado de Ventas (v2)
+
+Este plan cubre el **100 % de los carriles, tareas, compuertas de validación y flujos de retorno** definidos en [diagrama_plan_focalizado_v2.bpmn](file:///C:/Users/arivera/.gemini/antigravity/brain/2e416de0-3e06-4c02-b09d-d93343984a00/.user_uploaded/media_1796875831058_e0a5a481.bpmn), aprovechando lo ya construido en el repositorio.
+
+---
+
+## 1. Mapa de Cobertura: Qué existe hoy vs. Qué requiere el Diagrama v2
+
+| Área del Diagrama v2 | Estado Actual en el Código | Alcance Nuevo a Construir |
+| :--- | :--- | :--- |
+| **Acceso y Sección 05** (`N_A1`, `N_A2`) | Existe en [PortalInicio.jsx](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/screens/Portal/PortalInicio.jsx#L752-L829) | Ajustar acceso por rol y conectar con selección de modo y plan único. |
+| **Modo Real vs. Práctica** (`N_D0`, `N_S1`, `N_S1b`, `N_MP`, `N_MOD`) | **No existe** | Selector inicial de modo, badge permanente `MODO REAL` / `MODO PRÁCTICA`, importador de datos reales y generador parametrizable de datos ficticios. |
+| **Plan único / Plantilla inducción** (`N_S2`, `N_S3`, `N_S4`, `N_D6`, `N_S6`) | Wizard permite múltiples planes (`Mis Planes`) sin plantilla | Autocarga del plan existente, clonado desde plantilla de inducción aprobada y restricción de unicidad por asesor/modo. |
+| **12 Pasos + Resumen** (`N_P1`–`N_P12`, `N_C2`, `N_R1`, `N_D1`–`N_D5`) | Wizard actual tiene **7 pasos** ([PlanFocalizadoWizard.jsx](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/components/PlanFocalizado/PlanFocalizadoWizard.jsx)) | Expandir a los **12 pasos** con cálculos de análisis de venta, segmentación de clientes, reparto 100 % de presupuesto, brechas SABER, descuentos comerciales/financieros, ruteo semanal, cobranza y plan de 30 días. |
+| **Exportación Excel / PDF** (`N_X1`) | Existen [exportPlanToExcel.js](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/components/PlanFocalizado/exportPlanToExcel.js) y [exportPlanToPDF.js](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/components/PlanFocalizado/exportPlanToPDF.js) | Ampliar hojas y secciones para incluir los 12 pasos, el modo activo y el estado de revisión. |
+| **Administración de Ventas / Supervisor** (`N_M0`, `N_M1`–`N_M8`, `N_E1`) | **No existe** | Carga/asignación de datos de venta mensuales (`N_M0`), consola de revisión en [ConsolaEvaluacion.jsx](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/screens/Portal/ConsolaEvaluacion.jsx), devolución con observaciones (`N_M6`), aprobación (`N_M7`), reenvío tras edición (`N_E1`) y publicación como plantilla (`N_S6`). |
+| **Carril Compras** (`N_C1`) | Lista fija `TIPOS_MATERIAL_POP` en código | Catálogo dinámico de material POP disponible administrado por Compras y consumido en el Paso 11 (`N_P11`). |
+
+---
+
+## 2. Plan de Trabajo por Fases
+
+### Fase 0 — Definición de Reglas de Negocio y Contratos de Datos
+**Objetivo:** Cerrar definiciones funcionales antes de migrar la base de datos y modularizar el wizard.
+* **Entregables:**
+  1. Formato exacto del archivo/estructura que Administración de Ventas entrega al asesor para **Modo Real** (`N_M0` → `N_S1`): columnas de ventas mensuales, comparativo, clientes y catálogo (alineado con [clientes.json](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/data/clientes.json), [productos.json](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/data/productos.json) y [Plantillas_Drive_BDF](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/Plantillas_Drive_BDF)).
+  2. Reglas del **Modo Práctica** (`N_S1b`, `N_MP`): rangos de cantidad de clientes/marcas/meses ficticios y quién fija el parámetro por defecto (asesor vs. administrador).
+  3. Regla de **Unicidad**: confirmar si cada asesor tiene **1 plan Real** (más opcionalmente 1 espacio de **Práctica** independiente que no sobrescriba el Real).
+  4. Permisos del rol **Compras** (`N_C1`) y de **Administración de Ventas / Supervisor** (`N_M0`–`N_M7`).
+
+---
+
+### Fase 1 — Base de Datos y Catálogos en Supabase (`portal_afv`)
+**Objetivo:** Evolucionar [create_plan_focalizado.sql](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/create_plan_focalizado.sql) sin romper las tablas existentes, cubriendo los 12 pasos, estados, historial y catálogos.
+
+* **Cambios en tablas existentes:**
+  * `portal_afv.planes_focalizados`: agregar `modo` (`'real' | 'practica'`), ampliar `estado` (`'borrador' | 'en_revision' | 'observado' | 'aprobado' | 'cerrado'`), agregar `es_plantilla_induccion` (`boolean`), `plantilla_origen_id`, `presupuesto_total`, `datos_practica_cantidad`, `observaciones_revision`, `revisado_por`, `revisado_at` y restricción única por asesor/modo.
+* **Nuevas tablas propuestas en `portal_afv`:**
+  * `pf_datasets_venta` (`N_M0`, `N_S1`, `N_S1b`): almacenamiento de ventas mensuales por cliente/marca, catálogos y presupuestos (reales o generados en práctica) ligados al asesor o al plan.
+  * `pf_analisis_clientes` (`N_C2`, `N_P3`, `N_P4`): confirmación de análisis de venta, segmento/tipo, tamaño, capacidad, potencial, participación de cartera (solo lectura calculada), porcentaje y monto de presupuesto asignado (`Suma = 100%`).
+  * `pf_surtido_brechas` (`N_P5`): marcas activas, SKU, categorías y brechas detectadas bajo metodología **SABER**.
+  * `pf_descuentos_plan` (`N_P6`, `N_P7`): descuentos comerciales (lista de precios focalizada por marca, monto, volumen, promoción) y descuentos financieros (pronto pago, forma de pago, plazo de factura).
+  * `pf_plan_clientes` (`N_P8`): marcas actuales vs. marcas propuestas, promedio histórico, esperado y estrategia por cliente.
+  * `pf_ruteo_semanal` (`N_P9`): día de la semana, cliente, tipo de visita y canal.
+  * `pf_cobranza_plan` (`N_P10`): fecha de pedido, corte 12:00, factura y fecha de cobro.
+  * `pf_plan_30_dias` (`N_P12`): los 3 clientes foco, línea base y hitos/revisiones a 30 días.
+  * `pf_config_material_pop` (`N_C1`): catálogo administrado por **Compras** (empresa, marca, tipo de material, disponible/stock, activo).
+  * `pf_historial_revisiones` (`N_M6`, `N_M7`, `N_E1`): bitácora de envíos, devoluciones con observaciones, aprobaciones y reenvíos tras edición.
+* **Criterio de aceptación:** Script SQL idempotente con políticas RLS y `GRANT` listos para ejecutar en Supabase SQL Editor.
+
+---
+
+### Fase 2 — Carriles de Entrada: Compras (`N_C1`) y Datos de Venta (`N_M0`, `N_D0`, `N_S1`, `N_S1b`)
+**Objetivo:** Preparar los insumos que alimentan el wizard antes de que el asesor comience el Paso 1.
+
+1. **Módulo Compras — Material POP disponible (`N_C1`):**
+   * Interfaz administrativa para crear, activar/desactivar y actualizar disponibilidad de material POP por empresa/marca en `pf_config_material_pop`.
+2. **Módulo Administración de Ventas — Datos mensuales y parámetros (`N_M0`, `N_MP`):**
+   * Carga masiva (Excel/CSV) o asignación de ventas mensuales, clientes y catálogo base por asesor para **Modo Real**.
+   * Configuración opcional por el administrador/evaluador de la cantidad de datos ficticios para **Modo Práctica**.
+3. **Motor de inicio de `PlanFocalizadoWizard` (`N_D0`, `N_S1`–`N_S4`, `N_MOD`):**
+   * Selector inicial **`MODO REAL`** vs **`MODO PRÁCTICA`**.
+   * **Modo Real (`N_S1`):** permite al asesor cargar/verificar sus ventas, catálogos y clientes recibidos de Administración de Ventas.
+   * **Modo Práctica (`N_S1b`):** generador determinístico/aleatorio controlado de clientes, marcas, productos y ventas mensuales ficticias según la cantidad elegida (`N_MP`).
+   * **Indicador permanente (`N_MOD`):** etiqueta/banner fijo visible en todos los pasos indicando claramente **`MODO REAL`** o **`MODO PRÁCTICA`**.
+   * **Autocarga o plantilla (`N_S2`–`N_S4`):** si existe plan del asesor en ese modo lo carga (`N_S4`); si no existe, ofrece iniciar desde la **plantilla de inducción publicada** (`N_S6` → `N_S3`) o en blanco.
+
+---
+
+### Fase 3 — Wizard del Asesor: Diagnóstico y Presupuesto (Pasos 1 al 5)
+**Objetivo:** Modularizar `PlanFocalizadoWizard.jsx` en subcomponentes limpios e implementar los primeros 5 pasos con sus validaciones y autoguardado de borrador.
+
+* **Paso 1 (`N_P1` + `N_D1`):** Encabezado, nombre del plan y fechas. Bloqueo `canNext` si falta `nombre_plan`.
+* **Paso 2 (`N_P2`):** **Análisis de la venta** — tableros y tablas comparativas generadas desde los datos cargados (ventas por cliente, ventas por marca y tendencia mensual).
+* **Paso 2b (`N_C2`):** **Confirmar análisis** — vista donde el asesor compara las ventas por cliente frente al presupuesto y marca explícitamente los registros/clientes que toma en cuenta.
+* **Paso 3 (`N_P3` + `N_D2`):** **Análisis de clientes** — captura de tipo, tamaño, capacidad y potencial por cliente, mostrando la **participación de cartera (%) como campo de solo lectura** calculado automáticamente. Validación `N_D2`: cada cliente incluido debe tener **segmento y potencial** completos para avanzar.
+* **Paso 4 (`N_P4` + `N_D3`):** **Presupuesto por cliente** — distribución del presupuesto total entre los clientes seleccionados con indicador en vivo del % acumulado. Validación `N_D3`: bloquea avance hasta que la suma sea exactamente **100 %**.
+* **Paso 5 (`N_P5`):** **Análisis del surtido (SABER)** — evaluación por cliente/marca de marcas activas, SKU, categorías presentes y brechas de surtido detectadas.
+* **Mejora transversal:** Botón **Guardar borrador** disponible en cualquier paso (no solo al final) para evitar pérdida de trabajo.
+
+---
+
+### Fase 4 — Wizard del Asesor: Estrategia, Ejecución y Salidas (Pasos 6 al 12 + Resumen)
+**Objetivo:** Completar la operación comercial, las exportaciones y el guardado completo en Supabase.
+
+* **Paso 6 (`N_P6`):** **Descuentos comerciales** — lista de precios focalizada por marca, condiciones por monto/volumen y promociones de marca.
+* **Paso 7 (`N_P7`):** **Descuentos financieros** — pronto pago, forma de pago y plazo de factura (integrado con `pf_config_descuentos` y `pf_config_dias_credito`).
+* **Paso 8 (`N_P8` + `N_D4`):** **Plan focalizado por cliente** — cruce por cliente de marcas actuales vs. marcas propuestas, promedio histórico, venta esperada y estrategia comercial. Validación `N_D4`: al menos **1 marca propuesta por cliente**.
+* **Paso 9 (`N_P9`):** **Ruteo semanal** — matriz Lunes–Viernes (o día) con cliente, tipo de visita y canal.
+* **Paso 10 (`N_P10`):** **Cobranza** — programación por cliente/pedido con fecha de pedido, indicador/regla de **corte 12:00**, factura y fecha estimada de cobro.
+* **Paso 11 (`N_P11` + `N_C1`):** **Asesoría SABER y Material POP** — plan de asesoría alineado al método SABER + selección de material POP filtrada exclusivamente contra la lista disponible informada por **Compras** (`pf_config_material_pop`).
+* **Paso 12 (`N_P12`):** **Plan de 30 días** — selección de los **3 clientes foco**, línea base (surtido/venta inicial) y fechas/compromisos de revisión semanal (Pilar 3 de [metodosaber.md](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/metodo_saber/metodosaber.md)).
+* **Resumen, Guardado y Exportación (`N_R1`, `N_D5`, `N_X1`, `N_S5`):**
+  * Vista resumen colapsable de los 12 pasos con barra fija de `MODO REAL` / `MODO PRÁCTICA`.
+  * Botón **Enviar a revisión / Guardar** (`N_S5`) y botones de **Exportar Excel / PDF** (`N_X1`) actualizando [exportPlanToExcel.js](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/components/PlanFocalizado/exportPlanToExcel.js) y [exportPlanToPDF.js](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/components/PlanFocalizado/exportPlanToPDF.js) con las nuevas pestañas/secciones.
+
+---
+
+### Fase 5 — Consola de Revisión, Reenvío y Plantillas de Inducción (`N_M1`–`N_M8`, `N_E1`, `N_D6`, `N_S6`)
+**Objetivo:** Cerrar el ciclo completo entre Asesor, Supervisor y Administración de Ventas en [ConsolaEvaluacion.jsx](file:///c:/Users/arivera/Documents/GitHub/InduccionDinamica/src/screens/Portal/ConsolaEvaluacion.jsx).
+
+1. **Pestaña "Plan Focalizado" por asesor (`N_M1`–`N_M3`):**
+   * Al consultar un asesor en consola (`N_M1`), verificar si tiene plan (`N_M2`).
+   * Si no tiene plan: mostrar estado claro **"Sin plan registrado"** (`N_M3`) con aviso al asesor (`N_A2`).
+   * Indicador en la lista de asesores de quién ya cargó su plan, quién está en revisión, observado o aprobado.
+2. **Revisión integral y dictamen (`N_M4`–`N_M7`):**
+   * Visor de solo lectura estructurado con los 12 pasos (`N_M4`: análisis, clientes, presupuesto, surtido, descuentos, ruteo, cobranza, asesoría/POP y plan 30 días) + exportación PDF/Excel.
+   * Compuerta `N_M5`:
+     * **Requiere ajustes (`N_M6`):** el administrador/supervisor escribe observaciones de revisión, registra en `pf_historial_revisiones` y cambia el estado a `'observado'` para que el asesor abra su plan (`N_S4`) y corrija.
+     * **Aprobado (`N_M7`):** marca el plan como `'aprobado'` guardando evaluador y fecha.
+3. **Edición post-aprobación y reenvío (`N_E1` → `Flow_49`):**
+   * Si un asesor edita un plan que ya estaba `'aprobado'`, el sistema muestra confirmación, cambia el estado nuevamente a `'en_revision'` y lo envía directo a la cola de revisión (`N_M4`) conservando la trazabilidad en `pf_historial_revisiones`.
+4. **Publicación como Plantilla de Inducción (`N_D6` → `N_S6` → `N_M8`):**
+   * Una vez aprobado (`N_M7`), el evaluador o administrador puede decidir si usarlo como **plantilla de inducción** (`N_D6` = Sí).
+   * Si se publica (`N_S6`), queda disponible en `N_S3` para clonarse automáticamente cuando un **asesor nuevo** inicie su primer borrador; si no (`N_D6` = No), finaliza el flujo (`N_M8`).
+
+---
+
+### Fase 6 — Pruebas Integrales y Puesta en Producción
+**Objetivo:** Validar cada camino y compuerta del BPMN v2 antes de liberar a usuarios.
+
+* **Matriz de verificación por compuerta del diagrama:**
+  * `N_D0`: Crear un plan en `MODO REAL` y otro en `MODO PRÁCTICA`, verificando la etiqueta permanente `N_MOD` y aislamiento de datos.
+  * `N_S2`: Confirmar que un asesor nuevo pueda clonar la plantilla publicada (`N_S6` → `N_S3`) y un asesor existente abra su plan (`N_S4`).
+  * `N_D1`, `N_D2`, `N_D3`, `N_D4`: Probar bloqueos cuando falte nombre, falte segmento/potencial en algún cliente, el presupuesto no sume `100%`, o falte marca propuesta.
+  * `N_C1` + `N_P11`: Verificar que cambios en el catálogo de **Compras** reflejen inmediatamente en el Paso 11.
+  * `N_M2`, `N_M5`, `N_E1`, `N_D6`: Probar estado *Sin plan registrado*, devolución con observaciones (`N_M6` → `N_S4`), aprobación (`N_M7`), edición y reenvío de plan aprobado (`N_E1` → `N_M4`), y publicación como plantilla (`N_S6`).
+  * Validar `npm run build`, ESLint y exportaciones PDF/Excel completas.
+
+---
+
+## 3. Decisiones clave antes de iniciar la Fase 1
+
+1. **Separación de Modo Real y Modo Práctica en BD:** Cuando un asesor practique en **Modo Práctica**, ¿debe guardarse aparte para **no** alterar su único **Plan Real**, o quieres que el modo práctica sea temporal/reiniciable sin historial?
+2. **Archivo de ventas de Administración de Ventas (`N_M0` → `N_S1`):** ¿El asesor subirá un Excel propio (p. ej. basado en `Plantilla_BDF_Asesor_Modelo.xlsx`) o prefieres que Administración de Ventas cargue esos datos desde la consola para que al asesor ya le aparezcan precargados?
+3. **Rol de Compras (`N_C1`):** ¿Habrá usuarios con rol específico `'compras'` en `portal_afv.usuarios` o el catálogo de Material POP disponible lo gestionará por ahora el mismo perfil `admin`?

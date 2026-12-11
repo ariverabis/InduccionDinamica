@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
+import EvidenciasCediSection from './EvidenciasCediSection';
 
 const parseObservacionCualitativa = (raw) => {
   const defaultState = {
@@ -46,6 +47,7 @@ const ReporteNotas = ({ onBack }) => {
   const [filterNotaMin, setFilterNotaMin] = useState(0);
   const [filterAsesor, setFilterAsesor] = useState('');
   const [sortBy, setSortBy] = useState('fecha_desc');
+  const [evidenciasCediAsesor, setEvidenciasCediAsesor] = useState([]);
 
   useEffect(() => {
     fetchData();
@@ -61,6 +63,7 @@ const ReporteNotas = ({ onBack }) => {
         .from('notas_por_submodulo')
         .select(`
           id,
+          id_asesor,
           nota,
           comentario,
           intento,
@@ -102,6 +105,7 @@ const ReporteNotas = ({ onBack }) => {
 
         return {
           id: r.id,
+          id_asesor: r.id_asesor,
           nota: r.nota,
           comentario: r.comentario,
           intento: r.intento,
@@ -216,6 +220,31 @@ const ReporteNotas = ({ onBack }) => {
   const isSingleAsesor = uniqueAsesores.length === 1;
   const singleAsesorData = isSingleAsesor ? filteredData[0] : null;
   const qualData = singleAsesorData ? parseObservacionCualitativa(singleAsesorData.observacion_cualitativa) : null;
+
+  useEffect(() => {
+    const idAsesor = singleAsesorData?.id_asesor;
+    if (!idAsesor) {
+      setEvidenciasCediAsesor([]);
+      return;
+    }
+    let active = true;
+    supabase
+      .schema('portal_afv')
+      .from('evidencias_cedi')
+      .select('*')
+      .eq('id_asesor', idAsesor)
+      .order('created_at', { ascending: false })
+      .then(({ data: cediRows, error: cediErr }) => {
+        if (!active) return;
+        if (cediErr) {
+          console.warn('Evidencias CEDI en reporte:', cediErr.message);
+          setEvidenciasCediAsesor([]);
+        } else {
+          setEvidenciasCediAsesor(cediRows || []);
+        }
+      });
+    return () => { active = false; };
+  }, [singleAsesorData?.id_asesor]);
 
   const handleExportExcel = () => {
     const exportData = filteredData.map(item => {
@@ -435,6 +464,17 @@ const ReporteNotas = ({ onBack }) => {
                 {qualData.observacion_global || 'Sin observaciones globales registradas.'}
               </p>
             </div>
+          </div>
+        )}
+
+        {/* EVIDENCIAS CEDI DEL ASESOR (SOLO LECTURA EN REPORTE INDIVIDUAL) */}
+        {isSingleAsesor && singleAsesorData?.id_asesor && evidenciasCediAsesor.length > 0 && (
+          <div className="mb-8 print:mb-6">
+            <EvidenciasCediSection
+              asesor={{ id: singleAsesorData.id_asesor, nombre: singleAsesorData.nombre_asesor }}
+              evidencias={evidenciasCediAsesor}
+              readOnly={true}
+            />
           </div>
         )}
 

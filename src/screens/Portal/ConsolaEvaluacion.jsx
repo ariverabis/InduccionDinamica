@@ -7,6 +7,7 @@ import AsignacionActividadesCalleModal from '../../components/Acompanamiento/Asi
 import FormularioAcompanamientoCalle from '../../components/Acompanamiento/FormularioAcompanamientoCalle';
 import GestionBuddiesYActividades from '../../components/Acompanamiento/GestionBuddiesYActividades';
 import CartaEvaluacionPDF from './CartaEvaluacionPDF';
+import EvidenciasCediSection from './EvidenciasCediSection';
 
 const DISPONIBLE_SKILLS_TAGS = [
   { category: 'Ventas y Comercial', icon: '💼', tags: ['Ventas de Campo', 'Televentas', 'Ventas B2B', 'Ventas de Consumo Masivo', 'Negociación Comercial'] },
@@ -456,8 +457,10 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
   const [recomendaciones, setRecomendaciones] = useState('');
   const [activeSubTab, setActiveSubTab] = useState('evaluacion');
   const [seguimientos, setSeguimientos] = useState([]);
+  const [actividadesComplementarias, setActividadesComplementarias] = useState([]);
   const [incidencias, setIncidencias] = useState([]);
   const [newSeguimiento, setNewSeguimiento] = useState({ fecha_programada: '', actividad: '' });
+  const [newActividadComp, setNewActividadComp] = useState({ fecha_programada: '', actividad: '', tipo_induccion: 'Inducción Complementaria' });
   const [newIncidencia, setNewIncidencia] = useState({ 
     fecha_reporte: new Date().toISOString().split('T')[0], 
     descripcion: '', 
@@ -468,6 +471,7 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
   });
   const [editingIncidencia, setEditingIncidencia] = useState(null);
   const [evidenciasAsesor, setEvidenciasAsesor] = useState([]);
+  const [evidenciasCedi, setEvidenciasCedi] = useState([]);
   const [deptoSeleccionado, setDeptoSeleccionado] = useState('');
   const [responsables, setResponsables] = useState([]);
   const [todosLosEvaluadores, setTodosLosEvaluadores] = useState([]);
@@ -580,6 +584,7 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
       fetchItinerarioAsesor(selectedAsesor.id);
       fetchNotasAsesor(selectedAsesor.id);
       fetchEvidenciasAsesor(selectedAsesor.id);
+      fetchEvidenciasCedi(selectedAsesor.id);
       
       const parsedData = parseObservacionCualitativa(selectedAsesor.observacion_cualitativa);
       setObservacionGlobal(parsedData.observacion_global);
@@ -588,6 +593,7 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
       
       setRecomendaciones(selectedAsesor.recomendaciones || '');
       fetchSeguimientos(selectedAsesor.id);
+      fetchActividadesComplementarias(selectedAsesor.id);
       fetchIncidencias(selectedAsesor.id);
       setActiveSubTab('evaluacion');
       
@@ -626,6 +632,26 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
       }
     }
   }, [selectedAsesor]);
+
+  const fetchEvidenciasCedi = async (id) => {
+    try {
+      const { data, error } = await supabase
+        .schema('portal_afv')
+        .from('evidencias_cedi')
+        .select('*')
+        .eq('id_asesor', id)
+        .order('created_at', { ascending: false });
+      if (error) {
+        console.warn('No se pudieron cargar evidencias CEDI (¿falta ejecutar SQL?):', error.message);
+        setEvidenciasCedi([]);
+        return;
+      }
+      setEvidenciasCedi(data || []);
+    } catch (err) {
+      console.error('Error consultando evidencias_cedi:', err);
+      setEvidenciasCedi([]);
+    }
+  };
 
   const fetchEvidenciasAsesor = async (id) => {
     console.log('🔍 [DEBUG-EVIDENCIAS] Iniciando búsqueda...');
@@ -832,12 +858,99 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
       .from('seguimientos')
       .select('*')
       .eq('id_asesor', asesorId)
+      .neq('actividad', 'KPI_MENSUAL')
       .order('fecha_programada', { ascending: true });
 
     if (!error) {
       setSeguimientos(data || []);
     } else {
       console.error('Error fetching seguimientos:', error);
+    }
+  };
+
+  const fetchActividadesComplementarias = async (asesorId) => {
+    const { data, error } = await supabase
+      .schema('portal_afv')
+      .from('actividades_complementarias')
+      .select('*')
+      .eq('id_asesor', asesorId)
+      .order('fecha_programada', { ascending: true });
+
+    if (!error) {
+      setActividadesComplementarias(data || []);
+    } else {
+      console.warn('No se pudieron cargar actividades complementarias:', error.message);
+      setActividadesComplementarias([]);
+    }
+  };
+
+  const handleCreateActividadComp = async () => {
+    if (!selectedAsesor || !newActividadComp.fecha_programada || !newActividadComp.actividad.trim()) return;
+    setIsSaving(true);
+    try {
+      const { error } = await supabase
+        .schema('portal_afv')
+        .from('actividades_complementarias')
+        .insert({
+          id_asesor: selectedAsesor.id,
+          fecha_programada: newActividadComp.fecha_programada,
+          actividad: newActividadComp.actividad.trim(),
+          tipo_induccion: newActividadComp.tipo_induccion || 'Inducción Complementaria',
+          estado: 'pendiente'
+        });
+
+      if (error) throw error;
+      setMessage('✅ Actividad complementaria programada.');
+      setNewActividadComp({ fecha_programada: '', actividad: '', tipo_induccion: 'Inducción Complementaria' });
+      fetchActividadesComplementarias(selectedAsesor.id);
+    } catch (err) {
+      console.error(err);
+      setMessage(`❌ Error al crear actividad complementaria: ${err?.message || 'Error desconocido'}`);
+    } finally {
+      setIsSaving(false);
+      setTimeout(() => setMessage(''), 3000);
+    }
+  };
+
+  const handleUpdateActividadComp = async (actId, estado, observacion) => {
+    setIsSaving(true);
+    try {
+      const { error } = await supabase
+        .schema('portal_afv')
+        .from('actividades_complementarias')
+        .update({ estado, observacion })
+        .eq('id', actId);
+
+      if (error) throw error;
+      setMessage('✅ Actividad complementaria actualizada.');
+      fetchActividadesComplementarias(selectedAsesor.id);
+    } catch (err) {
+      console.error(err);
+      setMessage('❌ Error al actualizar actividad.');
+    } finally {
+      setIsSaving(false);
+      setTimeout(() => setMessage(''), 3000);
+    }
+  };
+
+  const handleDeleteActividadComp = async (actId) => {
+    if (!window.confirm('¿Eliminar esta actividad complementaria?')) return;
+    setIsSaving(true);
+    try {
+      const { error } = await supabase
+        .schema('portal_afv')
+        .from('actividades_complementarias')
+        .delete()
+        .eq('id', actId);
+      if (error) throw error;
+      setMessage('Actividad complementaria eliminada.');
+      fetchActividadesComplementarias(selectedAsesor.id);
+    } catch (err) {
+      console.error(err);
+      setMessage('❌ Error al eliminar actividad.');
+    } finally {
+      setIsSaving(false);
+      setTimeout(() => setMessage(''), 3000);
     }
   };
 
@@ -929,6 +1042,41 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
     } finally {
       setIsSaving(false);
       setTimeout(() => setMessage(''), 3000);
+    }
+  };
+
+  const handleDeleteSeguimiento = async (segId) => {
+    if (user?.rol !== 'admin') {
+      setMessage('❌ Solo los administradores pueden eliminar actividades de seguimiento.');
+      setTimeout(() => setMessage(''), 3000);
+      return;
+    }
+    if (!selectedAsesor || !segId) return;
+    if (!window.confirm('¿Estás seguro de eliminar esta actividad del Plan de Seguimiento Comercial? Esta acción no se puede deshacer.')) return;
+
+    setIsSaving(true);
+    try {
+      const { data, error } = await supabase
+        .schema('portal_afv')
+        .from('seguimientos')
+        .delete()
+        .eq('id', segId)
+        .eq('id_asesor', selectedAsesor.id)
+        .select('id');
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error('No se eliminó ningún registro (verifique políticas DELETE/RLS en portal_afv.seguimientos).');
+      }
+
+      setMessage('🗑️ Actividad de seguimiento eliminada.');
+      fetchSeguimientos(selectedAsesor.id);
+    } catch (err) {
+      console.error('Error deleting seguimiento:', err);
+      setMessage(`❌ Error al eliminar seguimiento: ${err?.message || 'Error desconocido'}`);
+    } finally {
+      setIsSaving(false);
+      setTimeout(() => setMessage(''), 4000);
     }
   };
 
@@ -1690,6 +1838,24 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
             <div class="feedback-content">${recomendaciones || 'Sin recomendaciones generales registradas.'}</div>
           </div>
         </div>
+
+        ${evidenciasCedi.length > 0 ? `
+          <div class="section-title">7. Respaldo Fotográfico — Actividades en Centro de Distribución (CEDI)</div>
+          <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 20px;">
+            ${evidenciasCedi.map(ev => `
+              <div style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #f8fafc; page-break-inside: avoid;">
+                ${(ev.tipo_archivo === 'pdf' || (ev.nombre_archivo || '').toLowerCase().endsWith('.pdf'))
+                  ? `<div style="padding: 16px; text-align: center; background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 6px; font-weight: 700; color: #475569; font-size: 10px;">Documento PDF: ${ev.nombre_archivo || 'Formato CEDI'}</div>`
+                  : `<img src="${ev.foto_url}" alt="${ev.nombre_archivo || 'Formato CEDI'}" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 6px; background: #ffffff; border: 1px solid #e2e8f0;" />`
+                }
+                <div style="margin-top: 8px; font-size: 9px; color: #334155;">
+                  <div><strong>Fecha:</strong> ${ev.fecha_actividad || (ev.created_at ? ev.created_at.slice(0, 10) : 'N/A')} | <strong>Intento #${ev.intento || 1}</strong></div>
+                  ${ev.observaciones ? `<div style="margin-top: 3px;"><strong>Observación:</strong> ${ev.observaciones}</div>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
 
         <div class="signatures-section">
           <div class="signature-box">
@@ -3556,6 +3722,15 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
                                         ↺ Reabrir Pendiente
                                       </button>
                                     )}
+                                    {user?.rol === 'admin' && (
+                                      <button
+                                        onClick={() => handleDeleteSeguimiento(seg.id)}
+                                        disabled={isSaving}
+                                        className="bg-red-50 text-red-600 border border-red-100 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase hover:bg-red-100 transition-all disabled:opacity-40"
+                                      >
+                                        Eliminar
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
 
@@ -3582,6 +3757,142 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
                           </div>
                         )}
                       </div>
+
+                      {/* PLAN DE ACTIVIDADES COMPLEMENTARIAS */}
+                      <div className="bg-white rounded-[2.5rem] p-8 border border-slate-200 shadow-sm mt-6">
+                        <h3 className="text-xs font-black uppercase text-slate-800 border-b pb-4 mb-6 flex items-center gap-2">
+                          <svg className="w-4 h-4 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                          </svg>
+                          <span>Plan de Actividades Complementarias (Otras Inducciones en Conjunto)</span>
+                        </h3>
+
+                        {/* FORMULARIO AGENDAR */}
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8 bg-slate-50 p-6 rounded-3xl border border-slate-100 items-end">
+                          <div>
+                            <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Fecha Programada</label>
+                            <input
+                              type="date"
+                              value={newActividadComp.fecha_programada}
+                              onChange={(e) => setNewActividadComp({ ...newActividadComp, fecha_programada: e.target.value })}
+                              className="w-full h-11 bg-white border border-slate-200 rounded-xl px-4 text-xs font-bold outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Tipo de Inducción</label>
+                            <input
+                              type="text"
+                              placeholder="Ej. Inducción Conjunta / Taller"
+                              value={newActividadComp.tipo_induccion}
+                              onChange={(e) => setNewActividadComp({ ...newActividadComp, tipo_induccion: e.target.value })}
+                              className="w-full h-11 bg-white border border-slate-200 rounded-xl px-4 text-xs font-medium outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Actividad / Inducción</label>
+                            <input
+                              type="text"
+                              placeholder="Ej. Refuerzo de Cobranzas y CEDI con supervisor"
+                              value={newActividadComp.actividad}
+                              onChange={(e) => setNewActividadComp({ ...newActividadComp, actividad: e.target.value })}
+                              className="w-full h-11 bg-white border border-slate-200 rounded-xl px-4 text-xs font-medium outline-none"
+                            />
+                          </div>
+                          <button
+                            onClick={handleCreateActividadComp}
+                            disabled={isSaving || !newActividadComp.fecha_programada || !newActividadComp.actividad.trim()}
+                            className="h-11 bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-black transition-all shadow-md disabled:opacity-40"
+                          >
+                            + Programar Actividad
+                          </button>
+                        </div>
+
+                        {/* LISTADO DE ACTIVIDADES COMPLEMENTARIAS */}
+                        {actividadesComplementarias.length === 0 ? (
+                          <p className="text-center py-8 text-xs font-bold text-slate-300 uppercase tracking-wider">
+                            No se han registrado actividades complementarias.
+                          </p>
+                        ) : (
+                          <div className="relative border-l-2 border-slate-100 pl-6 ml-4 space-y-6">
+                            {actividadesComplementarias.map((act) => (
+                              <div key={act.id} className="relative bg-slate-50 p-5 rounded-2xl border border-slate-100">
+                                <div className={`absolute -left-[31px] top-6 w-3 h-3 rounded-full border-2 border-white ${act.estado === 'realizado' ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
+
+                                <div className="flex justify-between items-start mb-2 flex-wrap gap-2">
+                                  <div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-[9px] font-mono font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded">
+                                        {act.fecha_programada}
+                                      </span>
+                                      {act.tipo_induccion && (
+                                        <span className="text-[9px] font-bold uppercase text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">
+                                          {act.tipo_induccion}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <h4 className="text-xs font-black text-slate-800 uppercase mt-1.5">{act.actividad}</h4>
+                                  </div>
+                                  <div className="flex gap-2">
+                                    {act.estado === 'pendiente' ? (
+                                      <button
+                                        onClick={() => handleUpdateActividadComp(act.id, 'realizado', act.observacion)}
+                                        className="bg-emerald-50 text-emerald-600 border border-emerald-100 px-3 py-1.5 rounded-lg text-[8px] font-black uppercase hover:bg-emerald-100 transition-all"
+                                      >
+                                        ✓ Marcar Realizado
+                                      </button>
+                                    ) : (
+                                      <button
+                                        onClick={() => handleUpdateActividadComp(act.id, 'pendiente', act.observacion)}
+                                        className="bg-amber-50 text-amber-600 border border-amber-100 px-3 py-1.5 rounded-lg text-[8px] font-black uppercase hover:bg-amber-100 transition-all"
+                                      >
+                                        ↺ Reabrir Pendiente
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={() => handleDeleteActividadComp(act.id)}
+                                      className="bg-red-50 text-red-600 border border-red-100 px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase hover:bg-red-100 transition-all"
+                                    >
+                                      Eliminar
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="mt-4">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Observaciones / Resultado</label>
+                                  <div className="flex gap-2">
+                                    <input
+                                      type="text"
+                                      placeholder="Ej. Se completó la inducción conjunta con resultados satisfactorios..."
+                                      defaultValue={act.observacion || ''}
+                                      onBlur={(e) => act.observacion = e.target.value}
+                                      className="flex-1 h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-medium outline-none"
+                                    />
+                                    <button
+                                      onClick={() => handleUpdateActividadComp(act.id, act.estado, act.observacion)}
+                                      className="px-4 bg-slate-900 text-white rounded-xl text-[8px] font-black uppercase hover:bg-slate-800 transition-all"
+                                    >
+                                      Guardar Observación
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* ===== SECCIÓN FORMATO CEDI (FOTOGRAFÍAS ASOCIADAS AL ASESOR) ===== */}
+                      <EvidenciasCediSection
+                        asesor={selectedAsesor}
+                        intento={itinerarioActual[0]?.intento || 1}
+                        evaluadorEmail={user?.usuario || user?.correo || ''}
+                        evidencias={evidenciasCedi}
+                        onRefresh={fetchEvidenciasCedi}
+                        onNotify={(msg) => {
+                          setMessage(msg);
+                          setTimeout(() => setMessage(''), 4000);
+                        }}
+                      />
                     </div>
                   )}
 
@@ -4379,10 +4690,10 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
                             </button>
                          )}
                       </div>
-                   </div>
-                 ))}
+                    </div>
+                  ))}
+                </div>
               </div>
-           </div>
         )}
 
         {viewMode === 'configuracion' && (

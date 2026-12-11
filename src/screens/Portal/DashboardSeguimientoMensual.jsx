@@ -28,27 +28,204 @@ function cleanStr(str) {
   return String(str).replace(/\t/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function parseStartDate(adv) {
-  if (adv.fecha_ingreso && typeof adv.fecha_ingreso === 'string') {
-    const parts = adv.fecha_ingreso.trim().split('/');
+function parseFlexibleDate(raw) {
+  if (!raw) return null;
+  if (raw instanceof Date) {
+    return isNaN(raw.getTime()) ? null : new Date(raw.getFullYear(), raw.getMonth(), raw.getDate());
+  }
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.includes('T')) {
+    const iso = new Date(trimmed);
+    if (!isNaN(iso.getTime())) {
+      return new Date(iso.getUTCFullYear(), iso.getUTCMonth(), iso.getUTCDate());
+    }
+  }
+
+  if (trimmed.includes('/')) {
+    const parts = trimmed.split('/');
     if (parts.length === 3) {
       const day = parseInt(parts[0], 10);
       const month = parseInt(parts[1], 10);
       let year = parseInt(parts[2], 10);
       if (year < 100) year += 2000;
-      if (!isNaN(day) && !isNaN(month) && !isNaN(year)) {
-        return { day, month, year, dateStr: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}` };
+      const d = new Date(year, month - 1, day);
+      if (d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day) {
+        return d;
       }
     }
   }
-  if (adv.created_at) {
-    const d = new Date(adv.created_at);
-    const day = d.getUTCDate();
-    const month = d.getUTCMonth() + 1;
-    const year = d.getUTCFullYear();
-    return { day, month, year, dateStr: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}` };
+
+  if (trimmed.includes('-')) {
+    const parts = trimmed.split('-');
+    if (parts.length === 3) {
+      let year;
+      let month;
+      let day;
+      if (parts[0].length === 4) {
+        year = parseInt(parts[0], 10);
+        month = parseInt(parts[1], 10);
+        day = parseInt(parts[2], 10);
+      } else {
+        day = parseInt(parts[0], 10);
+        month = parseInt(parts[1], 10);
+        year = parseInt(parts[2], 10);
+        if (year < 100) year += 2000;
+      }
+      const d = new Date(year, month - 1, day);
+      if (d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day) {
+        return d;
+      }
+    }
   }
-  return { day: 1, month: 1, year: 2026, dateStr: '01/01/2026' };
+
+  const fallback = new Date(trimmed);
+  if (!isNaN(fallback.getTime())) {
+    return new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate());
+  }
+  return null;
+}
+
+function formatDateDMY(date) {
+  if (!date || isNaN(date.getTime())) return '-';
+  const d = String(date.getDate()).padStart(2, '0');
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${d}/${m}/${date.getFullYear()}`;
+}
+
+function formatDateInput(tsOrDate) {
+  if (!tsOrDate) return '';
+  const date = tsOrDate instanceof Date ? tsOrDate : new Date(tsOrDate);
+  if (isNaN(date.getTime())) return '';
+  const d = String(date.getDate()).padStart(2, '0');
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${date.getFullYear()}-${m}-${d}`;
+}
+
+function resolveAdvisorDates(adv) {
+  const ingresoDate = parseFlexibleDate(adv.fecha_ingreso) || parseFlexibleDate(adv.created_at);
+  const manualCalleDate = parseFlexibleDate(adv.fecha_inicio_calle);
+  const calleDate = manualCalleDate || (
+    ingresoDate
+      ? new Date(ingresoDate.getFullYear(), ingresoDate.getMonth(), ingresoDate.getDate() + 18)
+      : null
+  );
+
+  return {
+    ingresoDate,
+    ingresoStr: formatDateDMY(ingresoDate),
+    ingresoTs: ingresoDate ? ingresoDate.getTime() : 0,
+    createdAtTs: adv.created_at ? (Date.parse(adv.created_at) || 0) : 0,
+    calleDate,
+    calleStr: formatDateDMY(calleDate),
+    calleTs: calleDate ? calleDate.getTime() : 0,
+    calleManual: Boolean(manualCalleDate)
+  };
+}
+
+function compareNullableNumbers(a, b, dir) {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return dir === 'asc' ? a - b : b - a;
+}
+
+function compareTimestamps(a, b, dir) {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  return dir === 'asc' ? a - b : b - a;
+}
+
+function SortableTh({ label, sortKeyName, activeSortKey, activeSortDir, onSort, align = 'left', className = '', style }) {
+  const isActive = activeSortKey === sortKeyName;
+  const justifyClass =
+    align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start';
+  return (
+    <th
+      onClick={() => onSort(sortKeyName)}
+      style={style}
+      title={`Ordenar por ${label}`}
+      className={`cursor-pointer select-none transition-colors hover:brightness-95 ${className}`}
+    >
+      <div className={`inline-flex items-center gap-1 w-full ${justifyClass}`}>
+        <span>{label}</span>
+        <span className={`text-[9px] leading-none ${isActive ? 'opacity-100' : 'opacity-40'}`}>
+          {isActive ? (activeSortDir === 'asc' ? '▲' : '▼') : '↕'}
+        </span>
+      </div>
+    </th>
+  );
+}
+
+function SalidaCalleCell({ advisor, onEdit }) {
+  return (
+    <div className="flex items-center justify-between gap-1.5 min-w-[130px]">
+      <div className="flex flex-col">
+        <span className="font-mono text-[11px] font-bold text-slate-700">
+          {advisor.fecha_inicio_calle}
+        </span>
+        <span
+          className={`text-[9px] font-bold uppercase tracking-tight ${
+            advisor.fecha_inicio_calle_manual ? 'text-blue-700' : 'text-slate-400'
+          }`}
+        >
+          {advisor.fecha_inicio_calle_manual ? 'Real' : 'Est. (+18d)'}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onEdit(advisor);
+        }}
+        title="Editar fecha de salida a calle"
+        className="px-1.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-[10px] transition-colors shrink-0"
+      >
+        ✏️
+      </button>
+    </div>
+  );
+}
+
+function MesesCalleBadge({ advisor }) {
+  if (advisor.mesesCalleCount === 0 || advisor.enInduccion) {
+    return (
+      <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-900 border border-violet-200 text-[10px] font-black inline-block">
+        En Inducción (0)
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px] font-black inline-block">
+      {advisor.mesesCalleCount} {advisor.mesesCalleCount === 1 ? 'mes' : 'meses'}
+    </span>
+  );
+}
+
+function EnInduccionExpandedNotice({ advisor, onEdit }) {
+  return (
+    <div className="p-4 rounded-xl bg-violet-50/70 border border-violet-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="text-xs text-violet-950">
+        <p className="font-black uppercase tracking-wide text-[11px] text-violet-900">
+          Asesor en etapa de Inducción (0 meses en calle)
+        </p>
+        <p className="text-violet-800 mt-0.5">
+          Su salida a calle {advisor.fecha_inicio_calle_manual ? 'definida manualmente' : 'estimada (+18 días desde ingreso)'} es el{' '}
+          <strong className="font-mono">{advisor.fecha_inicio_calle}</strong>.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => onEdit(advisor)}
+        className="px-3 py-1.5 rounded-lg bg-white border border-violet-300 text-violet-900 hover:bg-violet-100 text-[11px] font-bold transition-colors shrink-0"
+      >
+        ✏️ Definir / Cambiar Salida a Calle
+      </button>
+    </div>
+  );
 }
 
 export default function DashboardSeguimientoMensual({ user, onBack, standalone = false }) {
@@ -66,12 +243,28 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
   const [filterEstatusInd, setFilterEstatusInd] = useState('todos');
   const [filterRamo, setFilterRamo] = useState('todos');
 
+  // Ordenamiento inicial: últimos en ingresar primero
+  const [sortKey, setSortKey] = useState('fecha_ingreso');
+  const [sortDir, setSortDir] = useState('desc');
+
   // Modo de visualización: 'mensual' (seguimiento mes a mes) | 'consolidado' (por asesor) | 'analitica'
   const [viewTab, setViewTab] = useState('mensual');
   // Advisor selected for detail view
   const [selectedAdvisor, setSelectedAdvisor] = useState(null);
   // State to track which advisors have their month details expanded
   const [expandedAdvisors, setExpandedAdvisors] = useState([]);
+
+  // Modal para editar fecha real de salida a calle (fecha_inicio_calle)
+  const [calleModalOpen, setCalleModalOpen] = useState(false);
+  const [calleModalData, setCalleModalData] = useState({
+    id_asesor: '',
+    nombre_asesor: '',
+    fecha_ingreso: '',
+    fecha_inicio_calle_input: '',
+    es_manual: false
+  });
+  const [savingCalle, setSavingCalle] = useState(false);
+  const [calleErrorMsg, setCalleErrorMsg] = useState('');
 
   // Modal para cargar/modificar KPIs
   const [modalKpiOpen, setModalKpiOpen] = useState(false);
@@ -181,11 +374,14 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
     }
   };
 
-  // Referencia actual: Octubre 2026
-  const targetYear = 2026;
-  const targetMonth = 10;
+  // Referencia dinámica hasta el mes actual del sistema
+  const nowRef = new Date();
+  const targetYear = nowRef.getFullYear();
+  const targetMonth = nowRef.getMonth() + 1;
+  const todayMidnightTs = new Date(targetYear, nowRef.getMonth(), nowRef.getDate()).getTime();
+  const currentPeriodLabel = `${MONTH_NAMES[nowRef.getMonth()]} ${targetYear}`;
 
-  // Generar conjunto completo de filas mensuales
+  // Generar conjunto completo de filas mensuales según fecha de salida a calle (real o estimada +18 días)
   const allMonthlyRows = useMemo(() => {
     const rows = [];
     if (!advisors.length) return rows;
@@ -211,7 +407,7 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
     });
 
     advisors.forEach(adv => {
-      const start = parseStartDate(adv);
+      const dateInfo = resolveAdvisorDates(adv);
       const advNotes = notesByAdvisor[adv.id] || {};
 
       // 10 notas
@@ -228,39 +424,55 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
         estatusInd = `En Proceso (${validNotes.length}/10)`;
       }
 
-      // Generar meses desde fecha ingreso hasta Octubre 2026
-      let y = start.year;
-      let m = start.month;
-      let mesNum = 1;
+      const enInduccion = !dateInfo.calleDate || dateInfo.calleTs > todayMidnightTs;
       const monthsList = [];
 
-      while (y < targetYear || (y === targetYear && m <= targetMonth)) {
+      if (enInduccion) {
         monthsList.push({
-          num: mesNum,
-          year: y,
-          month: m,
-          label: `${MONTH_NAMES[m - 1]} ${y}`,
-          monthNameOnly: MONTH_NAMES[m - 1]
+          num: 0,
+          year: dateInfo.calleDate ? dateInfo.calleDate.getFullYear() : targetYear,
+          month: dateInfo.calleDate ? dateInfo.calleDate.getMonth() + 1 : targetMonth,
+          label: 'En Inducción',
+          monthNameOnly: 'En Inducción',
+          enInduccion: true
         });
-        mesNum++;
-        m++;
-        if (m > 12) { m = 1; y++; }
-      }
-      if (monthsList.length === 0) {
-        monthsList.push({
-          num: 1,
-          year: start.year,
-          month: start.month,
-          label: `${MONTH_NAMES[start.month - 1]} ${start.year}`,
-          monthNameOnly: MONTH_NAMES[start.month - 1]
-        });
+      } else {
+        let y = dateInfo.calleDate.getFullYear();
+        let m = dateInfo.calleDate.getMonth() + 1;
+        let mesNum = 1;
+
+        while (y < targetYear || (y === targetYear && m <= targetMonth)) {
+          monthsList.push({
+            num: mesNum,
+            year: y,
+            month: m,
+            label: `${MONTH_NAMES[m - 1]} ${y}`,
+            monthNameOnly: MONTH_NAMES[m - 1],
+            enInduccion: false
+          });
+          mesNum++;
+          m++;
+          if (m > 12) { m = 1; y++; }
+        }
+        if (monthsList.length === 0) {
+          monthsList.push({
+            num: 1,
+            year: dateInfo.calleDate.getFullYear(),
+            month: dateInfo.calleDate.getMonth() + 1,
+            label: `${MONTH_NAMES[dateInfo.calleDate.getMonth()]} ${dateInfo.calleDate.getFullYear()}`,
+            monthNameOnly: MONTH_NAMES[dateInfo.calleDate.getMonth()],
+            enInduccion: false
+          });
+        }
       }
 
       monthsList.forEach(period => {
         const kpiKey = `${adv.id}_${period.num}_${period.year}`;
-        const kpi = kpisMap[kpiKey] || {};
+        const kpi = period.enInduccion ? {} : (kpisMap[kpiKey] || {});
 
-        const evData = evalsByAdvMonth[`${adv.id}_${period.num}`] || { scores: [] };
+        const evData = period.enInduccion
+          ? { scores: [] }
+          : (evalsByAdvMonth[`${adv.id}_${period.num}`] || { scores: [] });
         const evalPromedio = evData.scores.length > 0
           ? parseFloat((evData.scores.reduce((a, b) => a + b, 0) / evData.scores.length).toFixed(2))
           : null;
@@ -276,8 +488,15 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
           estado: cleanStr(adv.estado) || '-',
           telefono: cleanStr(adv.telefono) || '-',
           correo: cleanStr(adv.correo || adv.usuario),
-          fecha_ingreso: start.dateStr,
+          fecha_ingreso: dateInfo.ingresoStr,
+          fecha_ingreso_ts: dateInfo.ingresoTs,
+          created_at_ts: dateInfo.createdAtTs,
+          fecha_inicio_calle: dateInfo.calleStr,
+          fecha_inicio_calle_ts: dateInfo.calleTs,
+          fecha_inicio_calle_manual: dateInfo.calleManual,
+          en_induccion: period.enInduccion,
           mes_numero: period.num,
+          mes_cal: period.month,
           mes_label: period.label,
           mes_nombre: period.monthNameOnly,
           anio: period.year,
@@ -304,7 +523,7 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
     });
 
     return rows;
-  }, [advisors, inductionNotes, monthlyEvaluations, kpisMap]);
+  }, [advisors, inductionNotes, monthlyEvaluations, kpisMap, targetYear, targetMonth, todayMidnightTs]);
 
   // Lista única de empresas para filtros
   const empresasList = useMemo(() => {
@@ -317,6 +536,26 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
     const setR = new Set(advisors.map(a => cleanStr(a.ramo)).filter(Boolean));
     return ['todos', ...Array.from(setR)];
   }, [advisors]);
+
+  // Lista dinámica de meses calendario disponibles
+  const calendarMonthsList = useMemo(() => {
+    const map = new Map();
+    allMonthlyRows.forEach(r => {
+      if (!r.en_induccion && r.mes_label) {
+        const key = `${r.anio}_${String(r.mes_cal).padStart(2, '0')}`;
+        if (!map.has(key)) {
+          map.set(key, { key, label: r.mes_label, sortVal: r.anio * 12 + r.mes_cal });
+        }
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.sortVal - b.sortVal);
+  }, [allMonthlyRows]);
+
+  // Máximo de meses en calle para el filtro de periodo
+  const maxMesCalle = useMemo(() => {
+    const maxVal = allMonthlyRows.reduce((max, r) => (r.mes_numero > max ? r.mes_numero : max), 0);
+    return Math.max(maxVal, 1);
+  }, [allMonthlyRows]);
 
   // Filtrar filas mensuales
   const filteredRows = useMemo(() => {
@@ -338,7 +577,7 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
       if (filterMesCalle !== 'todos' && row.mes_numero !== parseInt(filterMesCalle, 10)) return false;
 
       // Filtro mes calendario
-      if (filterMesCalendario !== 'todos' && !row.mes_label.toLowerCase().includes(filterMesCalendario.toLowerCase())) return false;
+      if (filterMesCalendario !== 'todos' && (row.en_induccion || row.mes_label !== filterMesCalendario)) return false;
 
       // Filtro estatus inducción
       if (filterEstatusInd !== 'todos') {
@@ -354,7 +593,7 @@ export default function DashboardSeguimientoMensual({ user, onBack, standalone =
     });
   }, [allMonthlyRows, searchTerm, filterEmpresa, filterMesCalle, filterMesCalendario, filterEstatusInd, filterRamo]);
 
-// Orden descendente por año y mes (más reciente primero)
+// Orden descendente por año y mes (para Exportar Excel)
 const sortedRows = useMemo(() => {
   return [...filteredRows].sort((a, b) => {
     if (a.anio !== b.anio) return b.anio - a.anio;
@@ -362,10 +601,28 @@ const sortedRows = useMemo(() => {
   });
 }, [filteredRows]);
 
-  // Resumen Consolidado por Asesor (1 fila por asesor aplicando filtros)
+  const handleSort = (key) => {
+    if (sortKey === key) {
+      setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'));
+      return;
+    }
+    const defaultDescKeys = new Set([
+      'fecha_ingreso',
+      'fecha_inicio_calle',
+      'mesesCalleCount',
+      'indPromedio',
+      'avgAvaluo',
+      'avgEfect',
+      'avgAlcance'
+    ]);
+    setSortKey(key);
+    setSortDir(defaultDescKeys.has(key) ? 'desc' : 'asc');
+  };
+
+  // Resumen Consolidado por Asesor (1 fila por asesor aplicando filtros y ordenamiento activo)
   const consolidatedAdvisors = useMemo(() => {
     const byAdvisor = {};
-    sortedRows.forEach(r => {
+    filteredRows.forEach(r => {
       if (!byAdvisor[r.id_asesor]) {
         byAdvisor[r.id_asesor] = {
           id_asesor: r.id_asesor,
@@ -377,6 +634,12 @@ const sortedRows = useMemo(() => {
           telefono: r.telefono,
           correo: r.correo,
           fecha_ingreso: r.fecha_ingreso,
+          fecha_ingreso_ts: r.fecha_ingreso_ts,
+          created_at_ts: r.created_at_ts,
+          fecha_inicio_calle: r.fecha_inicio_calle,
+          fecha_inicio_calle_ts: r.fecha_inicio_calle_ts,
+          fecha_inicio_calle_manual: r.fecha_inicio_calle_manual,
+          enInduccion: Boolean(r.en_induccion),
           indPromedio: r.indPromedio,
           estatusInd: r.estatusInd,
           subNotes: r.subNotes,
@@ -386,13 +649,16 @@ const sortedRows = useMemo(() => {
           alcances: []
         };
       }
-      byAdvisor[r.id_asesor].mesesCalleCount++;
+      if (!r.en_induccion && r.mes_numero > 0) {
+        byAdvisor[r.id_asesor].mesesCalleCount++;
+        byAdvisor[r.id_asesor].enInduccion = false;
+      }
       if (r.avaluo != null) byAdvisor[r.id_asesor].avaluos.push(r.avaluo);
       if (r.efectividad != null) byAdvisor[r.id_asesor].efectividades.push(r.efectividad);
       if (r.alcance_presupuesto != null) byAdvisor[r.id_asesor].alcances.push(r.alcance_presupuesto);
     });
 
-    return Object.values(byAdvisor).map(a => {
+    const list = Object.values(byAdvisor).map(a => {
       const avgAvaluo = a.avaluos.length > 0 ? (a.avaluos.reduce((x, y) => x + y, 0) / a.avaluos.length) : null;
       const avgEfect = a.efectividades.length > 0 ? (a.efectividades.reduce((x, y) => x + y, 0) / a.efectividades.length) : null;
       const avgAlcance = a.alcances.length > 0 ? (a.alcances.reduce((x, y) => x + y, 0) / a.alcances.length) : null;
@@ -403,12 +669,67 @@ const sortedRows = useMemo(() => {
         avgAlcance
       };
     });
-  }, [filteredRows]);
+
+    return list.sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case 'fecha_ingreso':
+          cmp = compareTimestamps(a.fecha_ingreso_ts, b.fecha_ingreso_ts, sortDir);
+          if (cmp === 0) cmp = compareTimestamps(a.created_at_ts, b.created_at_ts, sortDir);
+          break;
+        case 'fecha_inicio_calle':
+          cmp = compareTimestamps(a.fecha_inicio_calle_ts, b.fecha_inicio_calle_ts, sortDir);
+          if (cmp === 0) cmp = compareTimestamps(a.fecha_ingreso_ts, b.fecha_ingreso_ts, sortDir);
+          break;
+        case 'nombre':
+          cmp = a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' });
+          if (sortDir === 'desc') cmp = -cmp;
+          break;
+        case 'cedula':
+          cmp = a.cedula.localeCompare(b.cedula, 'es', { numeric: true, sensitivity: 'base' });
+          if (sortDir === 'desc') cmp = -cmp;
+          break;
+        case 'empresa':
+          cmp = a.empresa.localeCompare(b.empresa, 'es', { sensitivity: 'base' });
+          if (sortDir === 'desc') cmp = -cmp;
+          break;
+        case 'zona':
+          cmp = a.zona.localeCompare(b.zona, 'es', { sensitivity: 'base' });
+          if (sortDir === 'desc') cmp = -cmp;
+          break;
+        case 'estatusInd':
+          cmp = a.estatusInd.localeCompare(b.estatusInd, 'es', { sensitivity: 'base' });
+          if (sortDir === 'desc') cmp = -cmp;
+          break;
+        case 'mesesCalleCount':
+          cmp = sortDir === 'asc'
+            ? a.mesesCalleCount - b.mesesCalleCount
+            : b.mesesCalleCount - a.mesesCalleCount;
+          break;
+        case 'indPromedio':
+          cmp = compareNullableNumbers(a.indPromedio, b.indPromedio, sortDir);
+          break;
+        case 'avgAvaluo':
+          cmp = compareNullableNumbers(a.avgAvaluo, b.avgAvaluo, sortDir);
+          break;
+        case 'avgEfect':
+          cmp = compareNullableNumbers(a.avgEfect, b.avgEfect, sortDir);
+          break;
+        case 'avgAlcance':
+          cmp = compareNullableNumbers(a.avgAlcance, b.avgAlcance, sortDir);
+          break;
+        default:
+          cmp = 0;
+      }
+      if (cmp !== 0) return cmp;
+      return a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' });
+    });
+  }, [filteredRows, sortKey, sortDir]);
 
   // Tarjetas de Métricas Ejecutivas Dinámicas
   const metrics = useMemo(() => {
     const totalAsesores = new Set(filteredRows.map(r => r.id_asesor)).size;
-    const totalFilas = filteredRows.length;
+    const totalFilas = filteredRows.filter(r => !r.en_induccion && r.mes_numero > 0).length;
 
     // Promedio Inducción
     const validInds = filteredRows.filter(r => r.indPromedio != null).map(r => r.indPromedio);
@@ -530,6 +851,61 @@ const sortedRows = useMemo(() => {
     }
   };
 
+  // Abrir modal para editar fecha real de salida a calle (o restablecer a estimada +18 días)
+  const handleOpenCalleModal = (adv) => {
+    setCalleErrorMsg('');
+    setCalleModalData({
+      id_asesor: adv.id_asesor,
+      nombre_asesor: adv.nombre,
+      fecha_ingreso: adv.fecha_ingreso,
+      fecha_inicio_calle_input: adv.fecha_inicio_calle_ts ? formatDateInput(adv.fecha_inicio_calle_ts) : '',
+      es_manual: Boolean(adv.fecha_inicio_calle_manual)
+    });
+    setCalleModalOpen(true);
+  };
+
+  const persistFechaInicioCalle = async (valorInputDate) => {
+    if (!calleModalData.id_asesor) return;
+    setSavingCalle(true);
+    setCalleErrorMsg('');
+    try {
+      let fechaFormateada = null;
+      if (valorInputDate && String(valorInputDate).trim() !== '') {
+        const parsed = parseFlexibleDate(valorInputDate);
+        if (!parsed) {
+          throw new Error('La fecha ingresada no es válida.');
+        }
+        fechaFormateada = formatDateDMY(parsed);
+      }
+
+      const { data, error } = await supabase
+        .schema('portal_afv')
+        .from('usuarios')
+        .update({ fecha_inicio_calle: fechaFormateada })
+        .eq('id', calleModalData.id_asesor)
+        .select('id');
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error('No se pudo actualizar la fecha de salida a calle (verifique permisos en portal_afv.usuarios).');
+      }
+
+      setAdvisors(prev =>
+        prev.map(a =>
+          a.id === calleModalData.id_asesor
+            ? { ...a, fecha_inicio_calle: fechaFormateada }
+            : a
+        )
+      );
+      setCalleModalOpen(false);
+    } catch (err) {
+      console.error('Error actualizando fecha_inicio_calle:', err);
+      setCalleErrorMsg(err?.message || 'Error al guardar la fecha de salida a calle.');
+    } finally {
+      setSavingCalle(false);
+    }
+  };
+
   // Exportar vista actual a Excel
   const handleExportExcel = () => {
     const dataToExport = sortedRows.map(r => ({
@@ -584,7 +960,7 @@ const sortedRows = useMemo(() => {
             <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-black uppercase tracking-wider">
               Control Integral de Desempeño
             </span>
-            <span className="text-xs text-slate-400 font-bold">Actualizado al mes de Octubre 2026</span>
+            <span className="text-xs text-slate-400 font-bold">Actualizado al mes de {currentPeriodLabel}</span>
           </div>
           <h2 className="text-2xl lg:text-3xl font-black text-slate-900 tracking-tight">
             Dashboard de Seguimiento Mensual y KPIs
@@ -641,7 +1017,7 @@ const sortedRows = useMemo(() => {
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
           <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Asesores Filtrados</p>
           <p className="text-2xl font-black text-slate-900 mt-1">{metrics.totalAsesores}</p>
-          <p className="text-[10px] text-slate-500 font-bold mt-1">de 46 en fuerza de venta</p>
+          <p className="text-[10px] text-slate-500 font-bold mt-1">de {advisors.length} en fuerza de venta</p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
@@ -745,7 +1121,8 @@ const sortedRows = useMemo(() => {
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white cursor-pointer"
             >
               <option value="todos">Todos los meses en calle</option>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
+              <option value="0">En Inducción (0 meses)</option>
+              {Array.from({ length: maxMesCalle }, (_, idx) => idx + 1).map(n => (
                 <option key={n} value={n}>Mes {n} de gestión</option>
               ))}
             </select>
@@ -762,8 +1139,8 @@ const sortedRows = useMemo(() => {
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white cursor-pointer"
             >
               <option value="todos">Todos los meses calendario</option>
-              {MONTH_NAMES.slice(0, 10).map(m => (
-                <option key={m} value={m}>{m} 2026</option>
+              {calendarMonthsList.map(m => (
+                <option key={m.key} value={m.label}>{m.label}</option>
               ))}
             </select>
           </div>
@@ -814,7 +1191,7 @@ const sortedRows = useMemo(() => {
               {/* SUPER HEADER CON CATEGORÍAS POR COLOR */}
               <thead>
                 <tr className="border-b border-slate-200 text-white font-black text-[10px] uppercase tracking-wider">
-                  <th colSpan="5" className="bg-slate-900 px-4 py-2 text-center border-r border-slate-800">
+                  <th colSpan="6" className="bg-slate-900 px-4 py-2 text-center border-r border-slate-800">
                     Datos del Asesor y Asignación
                   </th>
                   <th className="bg-sky-700 px-4 py-2 text-center border-r border-sky-800">
@@ -834,27 +1211,28 @@ const sortedRows = useMemo(() => {
 
                 {/* HEADER DE COLUMNAS ESPECÍFICAS */}
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black text-slate-700 uppercase tracking-tight">
-                  <th className="px-3 py-3 border-r border-slate-200">Cédula</th>
-                  <th className="px-3 py-3 border-r border-slate-200 min-w-[200px]">Nombre Asesor</th>
-                  <th className="px-3 py-3 border-r border-slate-200">Casa / Empresa</th>
-                  <th className="px-3 py-3 border-r border-slate-200">Zona</th>
-                  <th className="px-3 py-3 border-r border-slate-200">Ingreso</th>
+                  <SortableTh label="Cédula" sortKeyName="cedula" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-200" />
+                  <SortableTh label="Nombre Asesor" sortKeyName="nombre" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-200 min-w-[200px]" />
+                  <SortableTh label="Casa / Empresa" sortKeyName="empresa" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-200" />
+                  <SortableTh label="Zona" sortKeyName="zona" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-200" />
+                  <SortableTh label="Ingreso" sortKeyName="fecha_ingreso" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-200" />
+                  <SortableTh label="Salida a Calle" sortKeyName="fecha_inicio_calle" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-200" />
 
-                  <th className="px-3 py-3 border-r border-slate-200 text-center bg-sky-50/50">Meses en Calle</th>
+                  <SortableTh label="Meses en Calle" sortKeyName="mesesCalleCount" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="center" className="px-3 py-3 border-r border-slate-200 bg-sky-50/50" />
 
-                  <th className="px-3 py-3 border-r border-slate-200 text-right bg-amber-50 font-black text-amber-900">Prom. Avalúo</th>
-                  <th className="px-3 py-3 border-r border-slate-200 text-right bg-amber-50 font-black text-amber-900">Prom. Efectividad</th>
-                  <th className="px-3 py-3 border-r border-slate-200 text-right bg-amber-50 font-black text-amber-900">Prom. Alcance</th>
+                  <SortableTh label="Prom. Avalúo" sortKeyName="avgAvaluo" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 border-r border-slate-200 bg-amber-50 font-black text-amber-900" />
+                  <SortableTh label="Prom. Efectividad" sortKeyName="avgEfect" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 border-r border-slate-200 bg-amber-50 font-black text-amber-900" />
+                  <SortableTh label="Prom. Alcance" sortKeyName="avgAlcance" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 border-r border-slate-200 bg-amber-50 font-black text-amber-900" />
 
-                  <th className="px-3 py-2 border-r border-slate-200 text-right bg-emerald-50">Prom. Ind.</th>
-                  <th className="px-3 py-2 border-r border-slate-200 text-center bg-emerald-50">Estatus Ind.</th>
+                  <SortableTh label="Prom. Ind." sortKeyName="indPromedio" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-2 border-r border-slate-200 bg-emerald-50" />
+                  <SortableTh label="Estatus Ind." sortKeyName="estatusInd" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="center" className="px-3 py-2 border-r border-slate-200 bg-emerald-50" />
 
                   {SUBMODULES_ORDER.map(sm => (
                     <th key={sm.id} title={sm.fullName} className="px-2 py-3 border-r border-slate-200 text-right bg-indigo-50/40 text-[9px] min-w-[70px]">
                       {sm.shortName.split('.')[0]}
                     </th>
                   ))}
-                  <th className="px-3 py-3 border-r border-slate-200 text-right bg-indigo-100 font-black text-indigo-900">Prom. Ind.</th>
+                  <SortableTh label="Prom. Ind." sortKeyName="indPromedio" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 border-r border-slate-200 bg-indigo-100 font-black text-indigo-900" />
                   <th className="px-3 py-3 text-center bg-slate-100">Acción</th>
                 </tr>
               </thead>
@@ -863,7 +1241,7 @@ const sortedRows = useMemo(() => {
               <tbody className="divide-y divide-slate-100">
                 {consolidatedAdvisors.length === 0 ? (
                   <tr>
-                    <td colSpan="24" className="p-12 text-center text-slate-400 font-bold text-sm">
+                    <td colSpan="25" className="p-12 text-center text-slate-400 font-bold text-sm">
                       No se encontraron asesores con los filtros seleccionados.
                     </td>
                   </tr>
@@ -872,7 +1250,7 @@ const sortedRows = useMemo(() => {
                     const empConfig = getCompanyConfig(r.empresa);
                     const isEven = index % 2 === 0;
                     const isExpanded = expandedAdvisors.includes(r.id_asesor);
-                    const monthsForAdvisor = allMonthlyRows.filter(m => m.id_asesor === r.id_asesor);
+                    const monthsForAdvisor = allMonthlyRows.filter(m => m.id_asesor === r.id_asesor && !m.en_induccion);
 
                     return (
                       <React.Fragment key={r.id_asesor}>
@@ -907,12 +1285,13 @@ const sortedRows = useMemo(() => {
                           </td>
                           <td className="px-3 py-2.5 text-slate-600 text-[11px] border-r border-slate-100">{r.zona}</td>
                           <td className="px-3 py-2.5 text-slate-500 text-[11px] border-r border-slate-100">{r.fecha_ingreso}</td>
+                          <td className="px-3 py-2.5 border-r border-slate-100">
+                            <SalidaCalleCell advisor={r} onEdit={handleOpenCalleModal} />
+                          </td>
 
                           {/* Periodo en calle */}
                           <td className="px-3 py-2.5 text-center font-bold text-sky-800 bg-sky-50/30 border-r border-slate-100">
-                            <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px] font-black">
-                              {r.mesesCalleCount} meses
-                            </span>
+                            <MesesCalleBadge advisor={r} />
                           </td>
 
                           {/* Promedio Avalúo */}
@@ -1000,7 +1379,7 @@ const sortedRows = useMemo(() => {
                               }`}
                             >
                               <span>{isExpanded ? '▲' : '▼'}</span>
-                              <span>{isExpanded ? 'Ocultar' : `Ver meses (${monthsForAdvisor.length})`}</span>
+                              <span>{isExpanded ? 'Ocultar' : (r.enInduccion ? 'Ver detalle' : `Ver meses (${monthsForAdvisor.length})`)}</span>
                             </button>
                           </td>
                         </tr>
@@ -1008,7 +1387,7 @@ const sortedRows = useMemo(() => {
                         {/* FILA EXPANDIDA: DESARROLLO DE EVALUACIONES E INDICADORES MES A MES */}
                         {isExpanded && (
                           <tr>
-                            <td colSpan="24" className="bg-slate-50/90 p-4 lg:p-6 border-b-2 border-amber-300">
+                            <td colSpan="25" className="bg-slate-50/90 p-4 lg:p-6 border-b-2 border-amber-300">
                               <div className="bg-white rounded-2xl border border-slate-200 p-4 lg:p-5 shadow-xs space-y-3">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
                                   <div className="flex items-center gap-2">
@@ -1018,12 +1397,17 @@ const sortedRows = useMemo(() => {
                                         Desarrollo de Evaluaciones e Indicadores Mes a Mes: <span className="text-blue-700 font-bold">{r.nombre}</span>
                                       </h4>
                                       <p className="text-[11px] text-slate-500 font-medium">
-                                        {monthsForAdvisor.length} periodos evaluados en calle. Haga clic en los valores o en "✏️ Modificar" para editar los indicadores.
+                                        {monthsForAdvisor.length === 0
+                                          ? `En etapa de inducción (salida a calle ${r.fecha_inicio_calle_manual ? 'real' : 'estimada'}: ${r.fecha_inicio_calle}).`
+                                          : `${monthsForAdvisor.length} periodos evaluados en calle. Haga clic en los valores o en "✏️ Modificar" para editar los indicadores.`}
                                       </p>
                                     </div>
                                   </div>
                                 </div>
 
+                                {monthsForAdvisor.length === 0 ? (
+                                  <EnInduccionExpandedNotice advisor={r} onEdit={handleOpenCalleModal} />
+                                ) : (
                                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                                   <table className="w-full text-left border-collapse text-xs">
                                     <thead>
@@ -1040,14 +1424,7 @@ const sortedRows = useMemo(() => {
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 bg-white">
-                                      {monthsForAdvisor.length === 0 ? (
-                                        <tr>
-                                          <td colSpan="9" className="p-4 text-center text-slate-400 font-bold">
-                                            No hay meses registrados aún para este asesor.
-                                          </td>
-                                        </tr>
-                                      ) : (
-                                        monthsForAdvisor.map((m, mIdx) => (
+                                      {monthsForAdvisor.map((m, mIdx) => (
                                           <tr key={mIdx} className="hover:bg-amber-50/20 transition-colors">
                                             <td className="px-3 py-2 text-center font-bold text-sky-800 bg-sky-50/40 border-r border-slate-100">
                                               Mes {m.mes_numero}
@@ -1150,11 +1527,11 @@ const sortedRows = useMemo(() => {
                                               </button>
                                             </td>
                                           </tr>
-                                        ))
-                                      )}
+                                      ))}
                                     </tbody>
                                   </table>
                                 </div>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1176,25 +1553,33 @@ const sortedRows = useMemo(() => {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-900 text-white text-[10px] font-black uppercase tracking-wider">
-                  <th className="px-3 py-3 border-r border-slate-800" style={{color: 'var(--color-text-primary)'}}>Cédula</th>
-                  <th className="px-3 py-3 border-r border-slate-800 min-w-[220px]">Asesor</th>
-                  <th className="px-3 py-3 border-r border-slate-800">Empresa</th>
-                  <th className="px-3 py-3 border-r border-slate-800">Zona</th>
-                  <th className="px-3 py-3 border-r border-slate-800 text-center">Fecha Ingreso</th>
-                  <th className="px-3 py-3 border-r border-slate-800 text-center" style={{color: 'var(--color-text-primary)'}}>Meses Calle</th>
-                  <th className="px-3 py-3 border-r border-slate-800 text-right" style={{backgroundColor: 'var(--color-surface-raised)', color: 'var(--color-text-on-dark)'}}>Prom. Inducción</th>
-                  <th className="px-3 py-3 border-r border-slate-800 text-center">Estatus Ind.</th>
-                  <th className="px-3 py-3 border-r border-slate-800 text-right bg-amber-900">Prom. Avalúo</th>
-                  <th className="px-3 py-3 border-r border-slate-800 text-right bg-amber-900">Prom. Efectividad</th>
-                  <th className="px-3 py-3 text-right bg-amber-900 border-r border-slate-800">Prom. Alcance Presupuesto</th>
+                  <SortableTh label="Cédula" sortKeyName="cedula" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-800" style={{color: 'var(--color-text-primary)'}} />
+                  <SortableTh label="Asesor" sortKeyName="nombre" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-800 min-w-[220px]" />
+                  <SortableTh label="Empresa" sortKeyName="empresa" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-800" />
+                  <SortableTh label="Zona" sortKeyName="zona" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} className="px-3 py-3 border-r border-slate-800" />
+                  <SortableTh label="Fecha Ingreso" sortKeyName="fecha_ingreso" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="center" className="px-3 py-3 border-r border-slate-800" />
+                  <SortableTh label="Salida a Calle" sortKeyName="fecha_inicio_calle" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="center" className="px-3 py-3 border-r border-slate-800" />
+                  <SortableTh label="Meses Calle" sortKeyName="mesesCalleCount" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="center" className="px-3 py-3 border-r border-slate-800" style={{color: 'var(--color-text-primary)'}} />
+                  <SortableTh label="Prom. Inducción" sortKeyName="indPromedio" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 border-r border-slate-800" style={{backgroundColor: 'var(--color-surface-raised)', color: 'var(--color-text-on-dark)'}} />
+                  <SortableTh label="Estatus Ind." sortKeyName="estatusInd" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="center" className="px-3 py-3 border-r border-slate-800" />
+                  <SortableTh label="Prom. Avalúo" sortKeyName="avgAvaluo" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 border-r border-slate-800 bg-amber-900" />
+                  <SortableTh label="Prom. Efectividad" sortKeyName="avgEfect" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 border-r border-slate-800 bg-amber-900" />
+                  <SortableTh label="Prom. Alcance Presupuesto" sortKeyName="avgAlcance" activeSortKey={sortKey} activeSortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3 bg-amber-900 border-r border-slate-800" />
                   <th className="px-3 py-3 text-center bg-slate-800">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {consolidatedAdvisors.map((adv, idx) => {
+                {consolidatedAdvisors.length === 0 ? (
+                  <tr>
+                    <td colSpan="13" className="p-12 text-center text-slate-400 font-bold text-sm">
+                      No se encontraron asesores con los filtros seleccionados.
+                    </td>
+                  </tr>
+                ) : consolidatedAdvisors.map((adv, idx) => {
                   const empConfig = getCompanyConfig(adv.empresa);
                   const isEven = idx % 2 === 0;
                   const isExpanded = expandedAdvisors.includes(adv.id_asesor);
+                  const monthsForAdvisor = allMonthlyRows.filter(m => m.id_asesor === adv.id_asesor && !m.en_induccion);
 
                   return (
                     <React.Fragment key={adv.id_asesor}>
@@ -1227,8 +1612,11 @@ const sortedRows = useMemo(() => {
                         </td>
                         <td className="px-3 py-3 text-slate-600 border-r border-slate-100">{adv.zona}</td>
                         <td className="px-3 py-3 text-center text-slate-500 border-r border-slate-100">{adv.fecha_ingreso}</td>
+                        <td className="px-3 py-3 border-r border-slate-100">
+                          <SalidaCalleCell advisor={adv} onEdit={handleOpenCalleModal} />
+                        </td>
                         <td className="px-3 py-3 text-center font-bold text-blue-700 border-r border-slate-100">
-                          {adv.mesesCalleCount} meses
+                          <MesesCalleBadge advisor={adv} />
                         </td>
                         <td className="px-3 py-3 text-right font-black text-indigo-700 border-r border-slate-100 bg-indigo-50/30">
                           {adv.indPromedio != null ? adv.indPromedio : '-'}
@@ -1269,19 +1657,23 @@ const sortedRows = useMemo(() => {
 
                       {isExpanded && (
                         <tr>
-                          <td colSpan="12" className="bg-slate-50/90 p-5 border-b border-slate-200">
+                          <td colSpan="13" className="bg-slate-50/90 p-5 border-b border-slate-200">
                             <div className="flex items-center justify-between mb-4">
                               <p className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-2">
                                 <span>📅</span> Historial Mensual y KPIs de <span className="text-blue-700">{adv.nombre}</span>:
                               </p>
                               <span className="text-[10px] font-bold text-slate-500">
-                                Haga clic en "✏️ Modificar" en cualquier mes para actualizar sus valores.
+                                {monthsForAdvisor.length === 0
+                                  ? `En etapa de inducción (salida a calle: ${adv.fecha_inicio_calle}).`
+                                  : 'Haga clic en "✏️ Modificar" en cualquier mes para actualizar sus valores.'}
                               </span>
                             </div>
 
+                            {monthsForAdvisor.length === 0 ? (
+                              <EnInduccionExpandedNotice advisor={adv} onEdit={handleOpenCalleModal} />
+                            ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                              {allMonthlyRows
-                                .filter(m => m.id_asesor === adv.id_asesor)
+                              {monthsForAdvisor
                                 .map((m, mIdx) => {
                                   const hasKpi = m.avaluo != null || m.efectividad != null || m.alcance_presupuesto != null;
                                   return (
@@ -1337,6 +1729,7 @@ const sortedRows = useMemo(() => {
                                   );
                                 })}
                             </div>
+                            )}
                           </td>
                         </tr>
                       )}
@@ -1581,6 +1974,89 @@ const sortedRows = useMemo(() => {
           </div>
         );
       })()}
+
+      {/* MODAL PARA EDITAR FECHA REAL DE SALIDA A CALLE */}
+      {calleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div className="flex justify-between items-start border-b border-slate-100 pb-3">
+              <div>
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  calleModalData.es_manual ? 'bg-blue-100 text-blue-900 border border-blue-200' : 'bg-slate-100 text-slate-700 border border-slate-200'
+                }`}>
+                  {calleModalData.es_manual ? 'Fecha Real Manual' : 'Estimada (+18 días)'}
+                </span>
+                <h3 className="text-lg font-black text-slate-900 mt-1">
+                  Fecha de Salida a Calle
+                </h3>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  {calleModalData.nombre_asesor} · Ingreso: <strong className="font-mono">{calleModalData.fecha_ingreso}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCalleModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Fecha de Salida a Calle
+                </label>
+                <input
+                  type="date"
+                  value={calleModalData.fecha_inicio_calle_input}
+                  onChange={(e) => setCalleModalData(prev => ({ ...prev, fecha_inicio_calle_input: e.target.value }))}
+                  disabled={savingCalle}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Si se deja vacío o restableces al cálculo automático, el sistema estimará <strong>Fecha de Ingreso + 18 días</strong>.
+                </p>
+              </div>
+
+              {calleErrorMsg && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-bold">
+                  {calleErrorMsg}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={savingCalle}
+                  onClick={() => persistFechaInicioCalle(null)}
+                  className="px-3 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors disabled:opacity-50"
+                >
+                  ↺ Usar estimada (+18d)
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={savingCalle}
+                    onClick={() => setCalleModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingCalle || !calleModalData.fecha_inicio_calle_input}
+                    onClick={() => persistFechaInicioCalle(calleModalData.fecha_inicio_calle_input)}
+                    className="px-5 py-2 rounded-xl text-xs font-black text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-all disabled:opacity-50"
+                  >
+                    {savingCalle ? 'Guardando...' : 'Guardar Fecha'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

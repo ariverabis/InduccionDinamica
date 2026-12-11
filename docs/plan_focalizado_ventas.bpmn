@@ -1,0 +1,558 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  id="Definitions_PlanFocalizado"
+                  targetNamespace="http://inducciondinamica.local/bpmn/plan-focalizado">
+
+  <bpmn:collaboration id="Collaboration_PlanFocalizado">
+    <bpmn:participant id="Participant_PlanFocalizado"
+                      name="Proceso: Plan Focalizado de Ventas (1 por Asesor)"
+                      processRef="Process_PlanFocalizado" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_PlanFocalizado" name="Plan Focalizado de Ventas" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_1">
+      <bpmn:lane id="Lane_Asesor" name="Asesor Comercial">
+        <bpmn:flowNodeRef>StartEvent_Inicio</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AbrirSeccion05</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Paso1Encabezado</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_NombreCompleto</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Paso2MarcasClientes</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_TieneMarcas</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Paso3Pedido</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Paso4Marketing</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Paso5Asesoria</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Paso6Condiciones</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Paso7Resumen</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_AccionResumen</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Exportar</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_Sistema" name="Sistema / Supabase (portal_afv)">
+        <bpmn:flowNodeRef>Task_CargarCatalogos</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_ExistePlan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_IniciarBorrador</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CargarPlanExistente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_MergeInicio</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_GuardarSupabase</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_Admin" name="Administrador / Evaluador">
+        <bpmn:flowNodeRef>Task_AdminConsultar</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_AdminExistePlan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AdminPendiente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_Pendiente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AdminRevisar</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_AdminAprueba</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AdminCerrar</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_Fin</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AdminObservaciones</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <!-- EVENTOS Y TAREAS: ASESOR -->
+    <bpmn:startEvent id="StartEvent_Inicio" name="Registro / Login en Portal">
+      <bpmn:outgoing>Flow_Start_Abrir</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:userTask id="Task_AbrirSeccion05" name="Abrir Sección 05: Plan Focalizado">
+      <bpmn:incoming>Flow_Start_Abrir</bpmn:incoming>
+      <bpmn:outgoing>Flow_Abrir_Catalogos</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_Paso1Encabezado" name="Paso 1: Encabezado (Nombre y Fechas)">
+      <bpmn:incoming>Flow_Merge_Paso1</bpmn:incoming>
+      <bpmn:incoming>Flow_Nombre_No</bpmn:incoming>
+      <bpmn:outgoing>Flow_Paso1_GwNombre</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gateway_NombreCompleto" name="¿Nombre del plan completo?">
+      <bpmn:incoming>Flow_Paso1_GwNombre</bpmn:incoming>
+      <bpmn:outgoing>Flow_Nombre_No</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Nombre_Si</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_Paso2MarcasClientes" name="Paso 2: Agregar Marca y Cliente">
+      <bpmn:incoming>Flow_Nombre_Si</bpmn:incoming>
+      <bpmn:incoming>Flow_Marcas_No</bpmn:incoming>
+      <bpmn:outgoing>Flow_Paso2_GwMarcas</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gateway_TieneMarcas" name="¿Al menos 1 Marca x Cliente?">
+      <bpmn:incoming>Flow_Paso2_GwMarcas</bpmn:incoming>
+      <bpmn:outgoing>Flow_Marcas_No</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Marcas_Si</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_Paso3Pedido" name="Paso 3: Seleccionar Pedido Propuesto">
+      <bpmn:incoming>Flow_Marcas_Si</bpmn:incoming>
+      <bpmn:outgoing>Flow_Paso3_Paso4</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_Paso4Marketing" name="Paso 4: Material POP y Marketing">
+      <bpmn:incoming>Flow_Paso3_Paso4</bpmn:incoming>
+      <bpmn:outgoing>Flow_Paso4_Paso5</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_Paso5Asesoria" name="Paso 5: Plan de Asesoría">
+      <bpmn:incoming>Flow_Paso4_Paso5</bpmn:incoming>
+      <bpmn:outgoing>Flow_Paso5_Paso6</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_Paso6Condiciones" name="Paso 6: Condiciones Comerciales">
+      <bpmn:incoming>Flow_Paso5_Paso6</bpmn:incoming>
+      <bpmn:outgoing>Flow_Paso6_Paso7</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_Paso7Resumen" name="Paso 7: Revisar Resumen">
+      <bpmn:incoming>Flow_Paso6_Paso7</bpmn:incoming>
+      <bpmn:incoming>Flow_Exportar_Volver</bpmn:incoming>
+      <bpmn:outgoing>Flow_Paso7_GwAccion</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gateway_AccionResumen" name="¿Acción en Resumen?">
+      <bpmn:incoming>Flow_Paso7_GwAccion</bpmn:incoming>
+      <bpmn:outgoing>Flow_Accion_Exportar</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Accion_Guardar</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_Exportar" name="Exportar Excel / PDF">
+      <bpmn:incoming>Flow_Accion_Exportar</bpmn:incoming>
+      <bpmn:outgoing>Flow_Exportar_Volver</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <!-- TAREAS: SISTEMA / SUPABASE -->
+    <bpmn:serviceTask id="Task_CargarCatalogos" name="Cargar catálogos y buscar plan por id_asesor">
+      <bpmn:incoming>Flow_Abrir_Catalogos</bpmn:incoming>
+      <bpmn:outgoing>Flow_Catalogos_GwExiste</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_ExistePlan" name="¿Ya existe plan para el asesor?">
+      <bpmn:incoming>Flow_Catalogos_GwExiste</bpmn:incoming>
+      <bpmn:outgoing>Flow_Existe_No</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Existe_Si</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="Task_IniciarBorrador" name="Iniciar nuevo borrador vacío">
+      <bpmn:incoming>Flow_Existe_No</bpmn:incoming>
+      <bpmn:outgoing>Flow_Borrador_Merge</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="Task_CargarPlanExistente" name="Cargar plan único existente">
+      <bpmn:incoming>Flow_Existe_Si</bpmn:incoming>
+      <bpmn:incoming>Flow_Obs_CargarPlan</bpmn:incoming>
+      <bpmn:outgoing>Flow_Existente_Merge</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_MergeInicio">
+      <bpmn:incoming>Flow_Borrador_Merge</bpmn:incoming>
+      <bpmn:incoming>Flow_Existente_Merge</bpmn:incoming>
+      <bpmn:outgoing>Flow_Merge_Paso1</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="Task_GuardarSupabase" name="Guardar en planes_focalizados y tablas pf_*">
+      <bpmn:incoming>Flow_Accion_Guardar</bpmn:incoming>
+      <bpmn:outgoing>Flow_Guardar_Admin</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- TAREAS Y EVENTOS: ADMINISTRADOR -->
+    <bpmn:userTask id="Task_AdminConsultar" name="Consultar asesor en Consola de Evaluación">
+      <bpmn:incoming>Flow_Guardar_Admin</bpmn:incoming>
+      <bpmn:outgoing>Flow_Admin_GwExiste</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gateway_AdminExistePlan" name="¿Asesor ya cargó su plan?">
+      <bpmn:incoming>Flow_Admin_GwExiste</bpmn:incoming>
+      <bpmn:outgoing>Flow_AdminExiste_No</bpmn:outgoing>
+      <bpmn:outgoing>Flow_AdminExiste_Si</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_AdminPendiente" name="Mostrar estado: Sin plan registrado">
+      <bpmn:incoming>Flow_AdminExiste_No</bpmn:incoming>
+      <bpmn:outgoing>Flow_Pendiente_End</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:endEvent id="EndEvent_Pendiente" name="En espera de carga del asesor">
+      <bpmn:incoming>Flow_Pendiente_End</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:userTask id="Task_AdminRevisar" name="Revisar detalle, pedido, POP, asesoría y condiciones">
+      <bpmn:incoming>Flow_AdminExiste_Si</bpmn:incoming>
+      <bpmn:outgoing>Flow_Revisar_GwAprueba</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gateway_AdminAprueba" name="¿Aprueba plan y condiciones?">
+      <bpmn:incoming>Flow_Revisar_GwAprueba</bpmn:incoming>
+      <bpmn:outgoing>Flow_Aprueba_Si</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Aprueba_No</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_AdminCerrar" name="Marcar plan como Cerrado / Aprobado">
+      <bpmn:incoming>Flow_Aprueba_Si</bpmn:incoming>
+      <bpmn:outgoing>Flow_Cerrar_Fin</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:endEvent id="EndEvent_Fin" name="Fin: Plan focalizado validado">
+      <bpmn:incoming>Flow_Cerrar_Fin</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:userTask id="Task_AdminObservaciones" name="Registrar observaciones y devolver para ajuste">
+      <bpmn:incoming>Flow_Aprueba_No</bpmn:incoming>
+      <bpmn:outgoing>Flow_Obs_CargarPlan</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <!-- FLUJOS DE SECUENCIA -->
+    <bpmn:sequenceFlow id="Flow_Start_Abrir" sourceRef="StartEvent_Inicio" targetRef="Task_AbrirSeccion05" />
+    <bpmn:sequenceFlow id="Flow_Abrir_Catalogos" sourceRef="Task_AbrirSeccion05" targetRef="Task_CargarCatalogos" />
+    <bpmn:sequenceFlow id="Flow_Catalogos_GwExiste" sourceRef="Task_CargarCatalogos" targetRef="Gateway_ExistePlan" />
+    <bpmn:sequenceFlow id="Flow_Existe_No" name="No" sourceRef="Gateway_ExistePlan" targetRef="Task_IniciarBorrador" />
+    <bpmn:sequenceFlow id="Flow_Existe_Si" name="Sí" sourceRef="Gateway_ExistePlan" targetRef="Task_CargarPlanExistente" />
+    <bpmn:sequenceFlow id="Flow_Borrador_Merge" sourceRef="Task_IniciarBorrador" targetRef="Gateway_MergeInicio" />
+    <bpmn:sequenceFlow id="Flow_Existente_Merge" sourceRef="Task_CargarPlanExistente" targetRef="Gateway_MergeInicio" />
+    <bpmn:sequenceFlow id="Flow_Merge_Paso1" sourceRef="Gateway_MergeInicio" targetRef="Task_Paso1Encabezado" />
+    <bpmn:sequenceFlow id="Flow_Paso1_GwNombre" sourceRef="Task_Paso1Encabezado" targetRef="Gateway_NombreCompleto" />
+    <bpmn:sequenceFlow id="Flow_Nombre_No" name="No" sourceRef="Gateway_NombreCompleto" targetRef="Task_Paso1Encabezado" />
+    <bpmn:sequenceFlow id="Flow_Nombre_Si" name="Sí" sourceRef="Gateway_NombreCompleto" targetRef="Task_Paso2MarcasClientes" />
+    <bpmn:sequenceFlow id="Flow_Paso2_GwMarcas" sourceRef="Task_Paso2MarcasClientes" targetRef="Gateway_TieneMarcas" />
+    <bpmn:sequenceFlow id="Flow_Marcas_No" name="No" sourceRef="Gateway_TieneMarcas" targetRef="Task_Paso2MarcasClientes" />
+    <bpmn:sequenceFlow id="Flow_Marcas_Si" name="Sí" sourceRef="Gateway_TieneMarcas" targetRef="Task_Paso3Pedido" />
+    <bpmn:sequenceFlow id="Flow_Paso3_Paso4" sourceRef="Task_Paso3Pedido" targetRef="Task_Paso4Marketing" />
+    <bpmn:sequenceFlow id="Flow_Paso4_Paso5" sourceRef="Task_Paso4Marketing" targetRef="Task_Paso5Asesoria" />
+    <bpmn:sequenceFlow id="Flow_Paso5_Paso6" sourceRef="Task_Paso5Asesoria" targetRef="Task_Paso6Condiciones" />
+    <bpmn:sequenceFlow id="Flow_Paso6_Paso7" sourceRef="Task_Paso6Condiciones" targetRef="Task_Paso7Resumen" />
+    <bpmn:sequenceFlow id="Flow_Paso7_GwAccion" sourceRef="Task_Paso7Resumen" targetRef="Gateway_AccionResumen" />
+    <bpmn:sequenceFlow id="Flow_Accion_Exportar" name="Exportar" sourceRef="Gateway_AccionResumen" targetRef="Task_Exportar" />
+    <bpmn:sequenceFlow id="Flow_Exportar_Volver" sourceRef="Task_Exportar" targetRef="Task_Paso7Resumen" />
+    <bpmn:sequenceFlow id="Flow_Accion_Guardar" name="Guardar" sourceRef="Gateway_AccionResumen" targetRef="Task_GuardarSupabase" />
+    <bpmn:sequenceFlow id="Flow_Guardar_Admin" sourceRef="Task_GuardarSupabase" targetRef="Task_AdminConsultar" />
+    <bpmn:sequenceFlow id="Flow_Admin_GwExiste" sourceRef="Task_AdminConsultar" targetRef="Gateway_AdminExistePlan" />
+    <bpmn:sequenceFlow id="Flow_AdminExiste_No" name="No" sourceRef="Gateway_AdminExistePlan" targetRef="Task_AdminPendiente" />
+    <bpmn:sequenceFlow id="Flow_Pendiente_End" sourceRef="Task_AdminPendiente" targetRef="EndEvent_Pendiente" />
+    <bpmn:sequenceFlow id="Flow_AdminExiste_Si" name="Sí" sourceRef="Gateway_AdminExistePlan" targetRef="Task_AdminRevisar" />
+    <bpmn:sequenceFlow id="Flow_Revisar_GwAprueba" sourceRef="Task_AdminRevisar" targetRef="Gateway_AdminAprueba" />
+    <bpmn:sequenceFlow id="Flow_Aprueba_Si" name="Aprobado" sourceRef="Gateway_AdminAprueba" targetRef="Task_AdminCerrar" />
+    <bpmn:sequenceFlow id="Flow_Cerrar_Fin" sourceRef="Task_AdminCerrar" targetRef="EndEvent_Fin" />
+    <bpmn:sequenceFlow id="Flow_Aprueba_No" name="Requiere ajustes" sourceRef="Gateway_AdminAprueba" targetRef="Task_AdminObservaciones" />
+    <bpmn:sequenceFlow id="Flow_Obs_CargarPlan" sourceRef="Task_AdminObservaciones" targetRef="Task_CargarPlanExistente" />
+  </bpmn:process>
+
+  <!-- INTERCAMBIO DE DIAGRAMA (POSICIONES Y CONECTORES BPMN DI) -->
+  <bpmndi:BPMNDiagram id="BPMNDiagram_PlanFocalizado">
+    <bpmndi:BPMNPlane id="BPMNPlane_PlanFocalizado" bpmnElement="Collaboration_PlanFocalizado">
+
+      <!-- POOL Y CARRILES -->
+      <bpmndi:BPMNShape id="Participant_PlanFocalizado_di" bpmnElement="Participant_PlanFocalizado" isHorizontal="true">
+        <dc:Bounds x="160" y="60" width="2780" height="820" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Asesor_di" bpmnElement="Lane_Asesor" isHorizontal="true">
+        <dc:Bounds x="190" y="60" width="2750" height="270" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Sistema_di" bpmnElement="Lane_Sistema" isHorizontal="true">
+        <dc:Bounds x="190" y="330" width="2750" height="250" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Admin_di" bpmnElement="Lane_Admin" isHorizontal="true">
+        <dc:Bounds x="190" y="580" width="2750" height="300" />
+      </bpmndi:BPMNShape>
+
+      <!-- FIGURAS: ASESOR -->
+      <bpmndi:BPMNShape id="StartEvent_Inicio_di" bpmnElement="StartEvent_Inicio">
+        <dc:Bounds x="240" y="177" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="218" y="220" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_AbrirSeccion05_di" bpmnElement="Task_AbrirSeccion05">
+        <dc:Bounds x="320" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Paso1Encabezado_di" bpmnElement="Task_Paso1Encabezado">
+        <dc:Bounds x="830" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_NombreCompleto_di" bpmnElement="Gateway_NombreCompleto" isMarkerVisible="true">
+        <dc:Bounds x="990" y="170" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="973" y="227" width="85" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Paso2MarcasClientes_di" bpmnElement="Task_Paso2MarcasClientes">
+        <dc:Bounds x="1090" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_TieneMarcas_di" bpmnElement="Gateway_TieneMarcas" isMarkerVisible="true">
+        <dc:Bounds x="1250" y="170" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1233" y="227" width="84" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Paso3Pedido_di" bpmnElement="Task_Paso3Pedido">
+        <dc:Bounds x="1350" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Paso4Marketing_di" bpmnElement="Task_Paso4Marketing">
+        <dc:Bounds x="1510" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Paso5Asesoria_di" bpmnElement="Task_Paso5Asesoria">
+        <dc:Bounds x="1670" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Paso6Condiciones_di" bpmnElement="Task_Paso6Condiciones">
+        <dc:Bounds x="1830" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Paso7Resumen_di" bpmnElement="Task_Paso7Resumen">
+        <dc:Bounds x="1990" y="155" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_AccionResumen_di" bpmnElement="Gateway_AccionResumen" isMarkerVisible="true">
+        <dc:Bounds x="2150" y="170" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2208" y="182" width="60" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Exportar_di" bpmnElement="Task_Exportar">
+        <dc:Bounds x="2260" y="78" width="120" height="68" />
+      </bpmndi:BPMNShape>
+
+      <!-- FIGURAS: SISTEMA -->
+      <bpmndi:BPMNShape id="Task_CargarCatalogos_di" bpmnElement="Task_CargarCatalogos">
+        <dc:Bounds x="315" y="415" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_ExistePlan_di" bpmnElement="Gateway_ExistePlan" isMarkerVisible="true">
+        <dc:Bounds x="500" y="430" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="483" y="487" width="84" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_IniciarBorrador_di" bpmnElement="Task_IniciarBorrador">
+        <dc:Bounds x="600" y="355" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CargarPlanExistente_di" bpmnElement="Task_CargarPlanExistente">
+        <dc:Bounds x="600" y="475" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_MergeInicio_di" bpmnElement="Gateway_MergeInicio" isMarkerVisible="true">
+        <dc:Bounds x="760" y="430" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_GuardarSupabase_di" bpmnElement="Task_GuardarSupabase">
+        <dc:Bounds x="2110" y="415" width="130" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- FIGURAS: ADMINISTRADOR -->
+      <bpmndi:BPMNShape id="Task_AdminConsultar_di" bpmnElement="Task_AdminConsultar">
+        <dc:Bounds x="2110" y="670" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_AdminExistePlan_di" bpmnElement="Gateway_AdminExistePlan" isMarkerVisible="true">
+        <dc:Bounds x="2290" y="685" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2275" y="742" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_AdminPendiente_di" bpmnElement="Task_AdminPendiente">
+        <dc:Bounds x="2250" y="592" width="130" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_Pendiente_di" bpmnElement="EndEvent_Pendiente">
+        <dc:Bounds x="2425" y="607" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2403" y="648" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_AdminRevisar_di" bpmnElement="Task_AdminRevisar">
+        <dc:Bounds x="2390" y="670" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_AdminAprueba_di" bpmnElement="Gateway_AdminAprueba" isMarkerVisible="true">
+        <dc:Bounds x="2560" y="685" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2543" y="650" width="84" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_AdminCerrar_di" bpmnElement="Task_AdminCerrar">
+        <dc:Bounds x="2660" y="670" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndEvent_Fin_di" bpmnElement="EndEvent_Fin">
+        <dc:Bounds x="2840" y="692" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2816" y="735" width="85" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_AdminObservaciones_di" bpmnElement="Task_AdminObservaciones">
+        <dc:Bounds x="2520" y="785" width="130" height="70" />
+      </bpmndi:BPMNShape>
+
+      <!-- CONECTORES (EDGES) -->
+      <bpmndi:BPMNEdge id="Flow_Start_Abrir_di" bpmnElement="Flow_Start_Abrir">
+        <di:waypoint x="276" y="195" />
+        <di:waypoint x="320" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Abrir_Catalogos_di" bpmnElement="Flow_Abrir_Catalogos">
+        <di:waypoint x="380" y="235" />
+        <di:waypoint x="380" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Catalogos_GwExiste_di" bpmnElement="Flow_Catalogos_GwExiste">
+        <di:waypoint x="445" y="455" />
+        <di:waypoint x="500" y="455" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Existe_No_di" bpmnElement="Flow_Existe_No">
+        <di:waypoint x="525" y="430" />
+        <di:waypoint x="525" y="395" />
+        <di:waypoint x="600" y="395" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="548" y="378" width="16" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Existe_Si_di" bpmnElement="Flow_Existe_Si">
+        <di:waypoint x="525" y="480" />
+        <di:waypoint x="525" y="515" />
+        <di:waypoint x="600" y="515" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="548" y="498" width="12" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Borrador_Merge_di" bpmnElement="Flow_Borrador_Merge">
+        <di:waypoint x="720" y="395" />
+        <di:waypoint x="785" y="395" />
+        <di:waypoint x="785" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Existente_Merge_di" bpmnElement="Flow_Existente_Merge">
+        <di:waypoint x="720" y="515" />
+        <di:waypoint x="785" y="515" />
+        <di:waypoint x="785" y="480" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Merge_Paso1_di" bpmnElement="Flow_Merge_Paso1">
+        <di:waypoint x="810" y="455" />
+        <di:waypoint x="890" y="455" />
+        <di:waypoint x="890" y="235" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Paso1_GwNombre_di" bpmnElement="Flow_Paso1_GwNombre">
+        <di:waypoint x="950" y="195" />
+        <di:waypoint x="990" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Nombre_No_di" bpmnElement="Flow_Nombre_No">
+        <di:waypoint x="1015" y="170" />
+        <di:waypoint x="1015" y="112" />
+        <di:waypoint x="890" y="112" />
+        <di:waypoint x="890" y="155" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="945" y="95" width="16" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Nombre_Si_di" bpmnElement="Flow_Nombre_Si">
+        <di:waypoint x="1040" y="195" />
+        <di:waypoint x="1090" y="195" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1058" y="178" width="12" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Paso2_GwMarcas_di" bpmnElement="Flow_Paso2_GwMarcas">
+        <di:waypoint x="1210" y="195" />
+        <di:waypoint x="1250" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Marcas_No_di" bpmnElement="Flow_Marcas_No">
+        <di:waypoint x="1275" y="170" />
+        <di:waypoint x="1275" y="112" />
+        <di:waypoint x="1150" y="112" />
+        <di:waypoint x="1150" y="155" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1205" y="95" width="16" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Marcas_Si_di" bpmnElement="Flow_Marcas_Si">
+        <di:waypoint x="1300" y="195" />
+        <di:waypoint x="1350" y="195" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1318" y="178" width="12" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Paso3_Paso4_di" bpmnElement="Flow_Paso3_Paso4">
+        <di:waypoint x="1470" y="195" />
+        <di:waypoint x="1510" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Paso4_Paso5_di" bpmnElement="Flow_Paso4_Paso5">
+        <di:waypoint x="1630" y="195" />
+        <di:waypoint x="1670" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Paso5_Paso6_di" bpmnElement="Flow_Paso5_Paso6">
+        <di:waypoint x="1790" y="195" />
+        <di:waypoint x="1830" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Paso6_Paso7_di" bpmnElement="Flow_Paso6_Paso7">
+        <di:waypoint x="1950" y="195" />
+        <di:waypoint x="1990" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Paso7_GwAccion_di" bpmnElement="Flow_Paso7_GwAccion">
+        <di:waypoint x="2110" y="195" />
+        <di:waypoint x="2150" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Accion_Exportar_di" bpmnElement="Flow_Accion_Exportar">
+        <di:waypoint x="2175" y="170" />
+        <di:waypoint x="2175" y="112" />
+        <di:waypoint x="2260" y="112" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2190" y="95" width="43" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Exportar_Volver_di" bpmnElement="Flow_Exportar_Volver">
+        <di:waypoint x="2320" y="78" />
+        <di:waypoint x="2320" y="70" />
+        <di:waypoint x="2050" y="70" />
+        <di:waypoint x="2050" y="155" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Accion_Guardar_di" bpmnElement="Flow_Accion_Guardar">
+        <di:waypoint x="2175" y="220" />
+        <di:waypoint x="2175" y="415" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2184" y="290" width="42" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Guardar_Admin_di" bpmnElement="Flow_Guardar_Admin">
+        <di:waypoint x="2175" y="495" />
+        <di:waypoint x="2175" y="670" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Admin_GwExiste_di" bpmnElement="Flow_Admin_GwExiste">
+        <di:waypoint x="2240" y="710" />
+        <di:waypoint x="2290" y="710" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AdminExiste_No_di" bpmnElement="Flow_AdminExiste_No">
+        <di:waypoint x="2315" y="685" />
+        <di:waypoint x="2315" y="657" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2324" y="665" width="16" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Pendiente_End_di" bpmnElement="Flow_Pendiente_End">
+        <di:waypoint x="2380" y="625" />
+        <di:waypoint x="2425" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AdminExiste_Si_di" bpmnElement="Flow_AdminExiste_Si">
+        <di:waypoint x="2340" y="710" />
+        <di:waypoint x="2390" y="710" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2358" y="693" width="12" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Revisar_GwAprueba_di" bpmnElement="Flow_Revisar_GwAprueba">
+        <di:waypoint x="2520" y="710" />
+        <di:waypoint x="2560" y="710" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Aprueba_Si_di" bpmnElement="Flow_Aprueba_Si">
+        <di:waypoint x="2610" y="710" />
+        <di:waypoint x="2660" y="710" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2612" y="693" width="48" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Cerrar_Fin_di" bpmnElement="Flow_Cerrar_Fin">
+        <di:waypoint x="2790" y="710" />
+        <di:waypoint x="2840" y="710" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Aprueba_No_di" bpmnElement="Flow_Aprueba_No">
+        <di:waypoint x="2585" y="735" />
+        <di:waypoint x="2585" y="785" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2594" y="754" width="84" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Obs_CargarPlan_di" bpmnElement="Flow_Obs_CargarPlan">
+        <di:waypoint x="2520" y="820" />
+        <di:waypoint x="660" y="820" />
+        <di:waypoint x="660" y="555" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
