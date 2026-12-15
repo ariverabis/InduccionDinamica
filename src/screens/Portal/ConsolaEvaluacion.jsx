@@ -1885,6 +1885,53 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
     printWindow.document.close();
   };
 
+  const resolverEmailEvaluadorAutorizado = async () => {
+    const rawEmail = (user?.usuario || '').trim();
+    if (!rawEmail) return null;
+
+    const { data: encontrados, error: lookupError } = await supabase
+      .schema('portal_afv')
+      .from('evaluadores_autorizados')
+      .select('email')
+      .ilike('email', rawEmail)
+      .limit(1);
+
+    if (!lookupError && encontrados && encontrados.length > 0) {
+      return encontrados[0].email;
+    }
+
+    if (user?.rol === 'admin') {
+      const { error: upsertErr } = await supabase
+        .schema('portal_afv')
+        .from('evaluadores_autorizados')
+        .upsert(
+          {
+            email: rawEmail,
+            id_departamento: null,
+            nombre_completo: user.nombre || null
+          },
+          { onConflict: 'email' }
+        );
+
+      if (!upsertErr) {
+        return rawEmail;
+      }
+
+      const { data: adminFallback } = await supabase
+        .schema('portal_afv')
+        .from('evaluadores_autorizados')
+        .select('email')
+        .eq('email', 'admin')
+        .limit(1);
+
+      if (adminFallback && adminFallback.length > 0) {
+        return adminFallback[0].email;
+      }
+    }
+
+    return null;
+  };
+
   const fetchInitialData = async () => {
     try {
       setIsLoading(true);
@@ -2098,10 +2145,12 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
     }
     const comentarioFinal = JSON.stringify(comentarioObj);
 
+    const emailEvaluador = await resolverEmailEvaluadorAutorizado();
+
     const payload = {
       id_asesor: selectedAsesor.id,
       id_submodulo: sm.id,
-      email_evaluador: user.usuario,
+      email_evaluador: emailEvaluador,
       nota: isNoPresento ? null : nota,
       comentario: comentarioFinal,
       intento: itinerarioActual[0].intento
@@ -2180,7 +2229,9 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
 
     setIsSaving(true);
     try {
-      const { error } = await supabase.schema('portal_afv').from('notas_por_submodulo').upsert(payloads, { onConflict: 'id_asesor,id_submodulo,intento' });
+      const emailEvaluador = await resolverEmailEvaluadorAutorizado();
+      const payloadsConEvaluador = payloads.map(p => ({ ...p, email_evaluador: emailEvaluador }));
+      const { error } = await supabase.schema('portal_afv').from('notas_por_submodulo').upsert(payloadsConEvaluador, { onConflict: 'id_asesor,id_submodulo,intento' });
       
       if (error) throw error;
 
@@ -2599,6 +2650,14 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
 
   const handleSaveEdit = async () => {
     setIsSaving(true);
+    const tieneFechaCalle = typeof editData.fecha_inicio_calle === 'string';
+    const fechaInicioCalleNormalizada = tieneFechaCalle
+      ? (editData.fecha_inicio_calle.trim() || null)
+      : undefined;
+    const campoFechaCalle = fechaInicioCalleNormalizada !== undefined
+      ? { fecha_inicio_calle: fechaInicioCalleNormalizada }
+      : {};
+
     try {
       if (editType === 'usuario') {
         let photoUrl = editData.foto_url;
@@ -2631,14 +2690,14 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
           zona: editData.zona,
           telefono: editData.telefono,
           fecha_ingreso: editData.fecha_ingreso,
-          fecha_inicio_calle: editData.fecha_inicio_calle,
+          ...campoFechaCalle,
           foto_url: photoUrl
         }).eq('id', editData.id);
 
         if (error) throw error;
         setMessage('✅ Datos del asesor actualizados.');
         if (selectedAsesor?.id === editData.id) {
-          setSelectedAsesor({ ...selectedAsesor, ...editData, foto_url: photoUrl });
+          setSelectedAsesor({ ...selectedAsesor, ...editData, ...campoFechaCalle, foto_url: photoUrl });
         }
         fetchInitialData();
       } else {
@@ -2651,7 +2710,7 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
           zona: editData.zona,
           telefono: editData.telefono,
           fecha_ingreso: editData.fecha_ingreso,
-          fecha_inicio_calle: editData.fecha_inicio_calle,
+          ...campoFechaCalle,
           cedula: editData.cedula
         }).eq('id', editData.id);
 
@@ -2663,10 +2722,15 @@ const ConsolaEvaluacion = ({ user, onBack, onLogout }) => {
       setShowEditModal(false);
     } catch (err) {
       console.error(err);
-      setMessage('❌ Error al actualizar los datos.');
+      const detalle = err?.message || '';
+      if (err?.code === 'PGRST204' && detalle.includes('fecha_inicio_calle')) {
+        setMessage('❌ Falta crear la columna fecha_inicio_calle en Supabase (ejecuta add_fecha_inicio_calle.sql en SQL Editor).');
+      } else {
+        setMessage('❌ Error al actualizar los datos' + (detalle ? `: ${detalle}` : '.'));
+      }
     } finally {
       setIsSaving(false);
-      setTimeout(() => setMessage(''), 3000);
+      setTimeout(() => setMessage(''), 5000);
     }
   };
 
